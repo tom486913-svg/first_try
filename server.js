@@ -34,18 +34,20 @@ const CONFIG = Object.freeze({
   finishWindowMs: 5000, // 第一名冲线后的收尾窗口；之后未完赛者按距离排名
   resultMs: 10000,
   maxSpeedMps: 8.5,
+  rateWindowMs: 750, // 滑动窗口：最近 750ms 内的有效事件数换算为频率（次/秒）
+  // 两种并列、可选的加速方式（v0.1.2）：达到满速所需的频率（次/秒）。配速按“体感难度相当”校准：
+  //   连点：8 次/秒（双拇指交替连点）≈ 摇一摇：6 次/秒（约 3 次左右往返/秒产生的加速度峰值）
+  // 两种方式各自按 fullRate 归一化为 0..1 速度，满速阈值对应同一最高速度 8.5 m/s。
+  modeFullRates: Object.freeze({ tap: 8, shake: 6 }),
   disconnectGraceMs: 6000,
 });
 
-// 输入/物理参数（v0.1.1：连点为主、摇一摇保留为加成；不再有长按加速）
+// 输入/物理参数（v0.1.2：连点与摇一摇二选一，不可叠加；不再有长按加速）
 const PHYSICS = Object.freeze({
   accelRate: 3.6,          // speed units / s
   decelRate: 2.0,          // speed units / s
-  tapRateCap: 8,           // 计入速度的有效连点上限（次/秒）
-  tapWindowMs: 750,        // 滑动窗口：最近 750ms 内的点击数换算为手速
-  shakeBonusFactor: 0.55,  // 摇一摇能量对速度的加成权重（1 - (1 - tapPart) * (1 - shake * factor)）
   inputTimeoutMs: 350,     // 超过该时间无控制包则视为断流
-  maxTapsPerPacket: 12,    // 单个 20Hz 控制包内可携带的点击上限（防异常输入）
+  maxEventsPerPacket: 12,  // 单个 20Hz 控制包内可携带的有效事件上限（防异常输入）
 });
 
 // 对外暴露的配置（不含内部实现细节）
@@ -61,9 +63,8 @@ const CLIENT_CONFIG = Object.freeze({
   finishWindowMs: CONFIG.finishWindowMs,
   resultMs: CONFIG.resultMs,
   maxSpeedMps: CONFIG.maxSpeedMps,
-  tapRateCap: PHYSICS.tapRateCap,
-  tapWindowMs: PHYSICS.tapWindowMs,
-  shakeBonusFactor: PHYSICS.shakeBonusFactor,
+  rateWindowMs: CONFIG.rateWindowMs,
+  modeFullRates: CONFIG.modeFullRates,
 });
 
 const MPPS = CONFIG.tickRate;
@@ -111,6 +112,7 @@ const room = {
   raceDeadline: null,
   racingStartedAt: null,
   closing: false,
+  nextSampleAtMs: 1000,
   players: [],
 };
 
@@ -142,11 +144,14 @@ function createPlayer({ clientId, name, lane, ws }) {
     connected: true,
     distance: 0,
     speed: 0,
+    mode: 'tap', // 'tap'（连点）| 'shake'（摇一摇）—— 大厅内可选，开赛后锁定
     finished: false,
     finishTimeMs: null,
     rank: 0,
-    tapQueue: [],
-    shake: 0,
+    eventQueue: [], // [{ t, count }]：当前模式的有效事件（连点次数 / 有效摇动次数）
+    rateHistory: [], // [{ t, rate }]：每秒频率采样、终点补采样，用于结算走势图
+    avgRate: 0,
+    peakRate: 0,
     lastControlAt: 0,
     ws,
     removeTimer: null,
@@ -159,33 +164,81 @@ function resetPlayerRaceState(player) {
   player.finished = false;
   player.finishTimeMs = null;
   player.rank = 0;
-  player.tapQueue = [];
-  player.shake = 0;
+  player.eventQueue = [];
+  player.rateHistory = [];
+  player.avgRate = 0;
+  player.peakRate = 0;
   player.lastControlAt = 0;
 }
 
-function pruneTaps(player, now) {
-  const cutoff = now - PHYSICS.tapWindowMs;
-  while (player.tapQueue.length > 0 && player.tapQueue[0].t < cutoff) player.tapQueue.shift();
+function fullRateFor(mode) {
+  return CONFIG.modeFullRates[mode] || CONFIG.modeFullRates.tap;
 }
 
-/** 最近 tapWindowMs 内的有效连点频率（次/秒，已按 tapRateCap 封顶） */
-function effectiveTapRate(player, now) {
-  pruneTaps(player, now);
-  let taps = 0;
-  for (const item of player.tapQueue) taps += item.count;
-  const rawRate = taps / (PHYSICS.tapWindowMs / 1000);
-  return { rawRate, tapsPerSec: Math.min(PHYSICS.tapRateCap, rawRate) };
+function pruneEvents(player, now) {
+  const cutoff = now - CONFIG.rateWindowMs;
+  while (player.eventQueue.length > 0 && player.eventQueue[0].t < cutoff) player.eventQueue.shift();
 }
 
-/** 目标速度：连点为主 + 摇一摇能量加成（乘法叠加，封顶 1） */
+/** 最近 rateWindowMs 内的有效事件频率（次/秒），按当前模式的满速阈值封顶 */
+function effectiveRate(player, now) {
+  pruneEvents(player, now);
+  let events = 0;
+  for (const item of player.eventQueue) events += item.count;
+  const rawRate = events / (CONFIG.rateWindowMs / 1000);
+  const full = fullRateFor(player.mode);
+  return { rawRate, fullRate: full, rate: Math.min(full, rawRate) };
+}
+
+/** 目标速度：玩家所选模式（连点或摇一摇）的频率 / 该模式满速阈值，封顶 1；两种方式不叠加 */
 function targetSpeedFor(player, now) {
   if (!player.connected) return 0;
   if (now - player.lastControlAt > PHYSICS.inputTimeoutMs) return 0;
-  const { tapsPerSec } = effectiveTapRate(player, now);
-  const tapPart = clamp(tapsPerSec / PHYSICS.tapRateCap, 0, 1);
-  const shakePart = clamp(player.shake, 0, 1) * PHYSICS.shakeBonusFactor;
-  return clamp(1 - (1 - tapPart) * (1 - shakePart), 0, 1);
+  const { rate, fullRate } = effectiveRate(player, now);
+  return clamp(rate / fullRate, 0, 1);
+}
+
+/** 在每秒边界为尚未冲线的选手记录频率采样 */
+function sampleRateForPlayer(player, tMs, now) {
+  if (!player || player.finished || player.rateHistory.length >= 64) return;
+  const t = Math.round(clamp(tMs, 0, CONFIG.raceDurationMs));
+  const lastT = player.rateHistory.length ? player.rateHistory[player.rateHistory.length - 1].t : 0;
+  if (t <= lastT) return;
+  const rate = player.connected ? effectiveRate(player, now).rate : 0;
+  player.rateHistory.push({ t, rate: round(rate, 2) });
+}
+
+function sampleRaceRates(now) {
+  if (room.phase !== 'racing' || !room.racingStartedAt) return;
+  const elapsed = clamp(now - room.racingStartedAt, 0, CONFIG.raceDurationMs);
+  while (room.nextSampleAtMs <= elapsed) {
+    const at = room.nextSampleAtMs;
+    for (const p of room.players) sampleRateForPlayer(p, at, now);
+    room.nextSampleAtMs += 1000;
+  }
+}
+
+/** 结算时根据每秒采样计算加权平均频率与峰值频率（次/秒，均为当前模式口径） */
+function finalizeRateStats(player) {
+  const hist = player.rateHistory;
+  if (!hist.length) {
+    player.avgRate = 0;
+    player.peakRate = 0;
+    return;
+  }
+  let weighted = 0;
+  let total = 0;
+  let peak = 0;
+  let prevT = 0;
+  for (const s of hist) {
+    const dur = Math.max(0, s.t - prevT);
+    weighted += s.rate * dur;
+    total += dur;
+    if (s.rate > peak) peak = s.rate;
+    prevT = s.t;
+  }
+  player.avgRate = total > 0 ? round(weighted / total, 2) : 0;
+  player.peakRate = round(peak, 2);
 }
 
 function sortedPlayers() {
@@ -224,6 +277,7 @@ function elapsedMsFor(now) {
 function publicState(now = nowMs()) {
   const ranks = liveRankMap();
   const racingNow = room.phase === 'racing';
+  const finishedNow = room.phase === 'finished';
   return {
     room: ROOM_NAME,
     phase: room.phase,
@@ -239,11 +293,14 @@ function publicState(now = nowMs()) {
       connected: p.connected,
       distance: round(p.distance, 2),
       speed: round(p.speed, 3),
+      mode: p.mode,
+      rate: racingNow && !p.finished ? round(effectiveRate(p, now).rate, 2) : 0,
       finished: p.finished,
       finishTimeMs: p.finishTimeMs === null ? null : Math.round(p.finishTimeMs),
       rank: ranks.get(p.id) || 0,
-      tapRate: racingNow && !p.finished ? round(effectiveTapRate(p, now).tapsPerSec, 2) : 0,
-      shake: round(p.shake, 3),
+      rateHistory: finishedNow ? p.rateHistory.map((s) => ({ t: s.t, rate: s.rate })) : [],
+      avgRate: finishedNow ? round(p.avgRate || 0, 2) : 0,
+      peakRate: finishedNow ? round(p.peakRate || 0, 2) : 0,
     })),
   };
 }
@@ -263,8 +320,8 @@ function buildTick(now) {
       id: p.id,
       distance: round(p.distance, 2),
       speed: round(p.speed, 3),
-      tapRate: racingNow && !p.finished ? round(effectiveTapRate(p, now).tapsPerSec, 2) : 0,
-      shake: round(p.shake, 3),
+      mode: p.mode,
+      rate: racingNow && !p.finished ? round(effectiveRate(p, now).rate, 2) : 0,
       finished: p.finished,
       finishTimeMs: p.finishTimeMs === null ? null : Math.round(p.finishTimeMs),
       rank: room.phase === 'racing' ? ranks.get(p.id) || 0 : 0,
@@ -325,6 +382,7 @@ function startCountdown(now) {
   room.closing = false;
   room.raceDeadline = null;
   room.racingStartedAt = null;
+  room.nextSampleAtMs = 1000;
   room.phase = 'countdown';
   room.phaseEndsAt = now + CONFIG.countdownMs;
   broadcastState();
@@ -343,9 +401,9 @@ function beginRacing(now) {
   room.racingStartedAt = now;
   room.raceDeadline = now + CONFIG.raceDurationMs;
   room.phaseEndsAt = room.raceDeadline;
+  room.nextSampleAtMs = 1000;
   for (const p of room.players) {
-    p.tapQueue = [];
-    p.shake = 0;
+    p.eventQueue = [];
     p.lastControlAt = 0;
   }
   broadcastState();
@@ -359,6 +417,19 @@ function beginRacing(now) {
  * - 结果页据此分别显示“冲线 00:24.18”与“未完赛 · 距离 187.3 m”。
  */
 function endRace(now) {
+  // 先为未完赛者补上终点前的最后一段采样，再结算频率统计（须在清空 eventQueue 之前）
+  const raceEndMs = room.racingStartedAt ? clamp(now - room.racingStartedAt, 0, CONFIG.raceDurationMs) : CONFIG.raceDurationMs;
+  for (const p of room.players) {
+    if (!p.finished) {
+      const lastT = p.rateHistory.length ? p.rateHistory[p.rateHistory.length - 1].t : 0;
+      const endT = Math.round(raceEndMs);
+      if (endT - lastT >= 250 && p.rateHistory.length < 64) {
+        const rate = p.connected ? effectiveRate(p, now).rate : 0;
+        p.rateHistory.push({ t: endT, rate: round(rate, 2) });
+      }
+    }
+    finalizeRateStats(p);
+  }
   let maxRank = 0;
   for (const p of room.players) {
     if (p.finished && p.rank > maxRank) maxRank = p.rank;
@@ -372,8 +443,7 @@ function endRace(now) {
   }
   for (const p of room.players) {
     p.speed = 0;
-    p.tapQueue = [];
-    p.shake = 0;
+    p.eventQueue = [];
     p.lastControlAt = 0;
   }
   room.phase = 'finished';
@@ -399,6 +469,7 @@ function resetToLobby(now = nowMs()) {
   room.closing = false;
   room.racingStartedAt = null;
   room.raceDeadline = null;
+  room.nextSampleAtMs = 1000;
   broadcastState();
   void now;
 }
@@ -418,19 +489,17 @@ function stepRace(dt, now) {
   for (const p of room.players) {
     if (p.finished) {
       p.speed = 0;
-      p.tapQueue = [];
-      p.shake = 0;
+      p.eventQueue = [];
       continue;
     }
     const stale = !p.connected || now - p.lastControlAt > PHYSICS.inputTimeoutMs;
     if (stale) {
-      p.tapQueue = [];
-      p.shake = 0;
+      p.eventQueue = [];
     }
     const target = stale ? 0 : targetSpeedFor(p, now);
-    const rate = target >= p.speed ? PHYSICS.accelRate : PHYSICS.decelRate;
+    const changeRate = target >= p.speed ? PHYSICS.accelRate : PHYSICS.decelRate;
     const diff = target - p.speed;
-    const maxStep = rate * dt;
+    const maxStep = changeRate * dt;
     p.speed = Math.abs(diff) <= maxStep ? target : p.speed + Math.sign(diff) * maxStep;
     const distBefore = p.distance;
     p.distance += p.speed * CONFIG.maxSpeedMps * dt;
@@ -451,12 +520,17 @@ function stepRace(dt, now) {
   for (const item of crossing) {
     const p = item.player;
     maxFinishedRank += 1;
+    const finishT = Math.round(clamp(item.finishTimeMs, 0, CONFIG.raceDurationMs));
+    const lastT = p.rateHistory.length ? p.rateHistory[p.rateHistory.length - 1].t : 0;
+    if (finishT - lastT >= 250 && p.rateHistory.length < 64) {
+      const rateAtFinish = p.connected ? effectiveRate(p, now).rate : 0;
+      p.rateHistory.push({ t: finishT, rate: round(rateAtFinish, 2) });
+    }
     p.finished = true;
-    p.finishTimeMs = Math.round(item.finishTimeMs);
+    p.finishTimeMs = finishT;
     p.rank = maxFinishedRank;
     p.speed = 0;
-    p.tapQueue = [];
-    p.shake = 0;
+    p.eventQueue = [];
     p.lastControlAt = 0;
   }
 
@@ -504,7 +578,10 @@ function gameLoop() {
     const stepEnd = Math.min(now, endAt);
     const stepDt = clamp((stepEnd - prev) / 1000, 0, 0.1);
     stepRace(stepDt, stepEnd);
-    if (room.phase === 'racing') broadcastTick(now);
+    if (room.phase === 'racing') {
+      sampleRaceRates(now);
+      broadcastTick(now);
+    }
   } else if (room.phase === 'finished') {
     if (now >= room.phaseEndsAt) resetToLobby(now);
   }
@@ -531,8 +608,7 @@ function bindPlayerToSocket(player, ws) {
   }
   player.ws = ws;
   player.connected = true;
-  player.tapQueue = [];
-  player.shake = 0;
+  player.eventQueue = [];
   player.lastControlAt = 0;
   const client = clients.get(ws);
   if (client) client.playerId = player.id;
@@ -652,8 +728,7 @@ function onSocketClose(ws, client) {
   if (!player || player.ws !== ws) return;
 
   player.ws = null;
-  player.tapQueue = [];
-  player.shake = 0;
+  player.eventQueue = [];
   player.lastControlAt = 0;
 
   if (room.phase === 'lobby') {
@@ -784,6 +859,30 @@ function handleMessage(ws, client, raw) {
       joinPlayer(ws, client, msg, now);
       return;
     }
+    case 'player:mode': {
+      if (!client.playerId) {
+        sendError(ws, 'NOT_JOINED', '你还没有加入赛场');
+        return;
+      }
+      const player = getPlayer(client.playerId);
+      if (!player || player.ws !== ws) return;
+      const mode = msg.mode === 'tap' || msg.mode === 'shake' ? msg.mode : null;
+      if (!mode) {
+        sendError(ws, 'BAD_MESSAGE', '无效的加速方式');
+        return;
+      }
+      if (room.phase !== 'lobby') {
+        sendError(ws, 'MODE_LOCKED', '比赛开始后不能切换加速方式');
+        return;
+      }
+      if (player.mode !== mode) {
+        player.mode = mode;
+        player.eventQueue = [];
+        player.lastControlAt = 0;
+        broadcastState();
+      }
+      return;
+    }
     case 'player:control': {
       if (!client.playerId) {
         sendError(ws, 'NOT_JOINED', '你还没有加入赛场');
@@ -792,14 +891,13 @@ function handleMessage(ws, client, raw) {
       const player = getPlayer(client.playerId);
       if (!player || player.ws !== ws) return;
       if (room.phase !== 'racing' || player.finished) return;
-      const tapsRaw = Number(msg.taps);
-      const taps = Number.isFinite(tapsRaw) ? clamp(Math.floor(tapsRaw), 0, PHYSICS.maxTapsPerPacket) : 0;
-      const shakeRaw = typeof msg.shake === 'number' && Number.isFinite(msg.shake) ? msg.shake : 0;
-      if (taps > 0) {
-        pruneTaps(player, now);
-        player.tapQueue.push({ t: now, count: taps });
+      // events：距上一控制包新增的有效输入事件数（连点模式下为点击数，摇一摇模式下为有效摇动次数）
+      const eventsRaw = Number(msg.events);
+      const events = Number.isFinite(eventsRaw) ? clamp(Math.floor(eventsRaw), 0, PHYSICS.maxEventsPerPacket) : 0;
+      if (events > 0) {
+        pruneEvents(player, now);
+        player.eventQueue.push({ t: now, count: events });
       }
-      player.shake = clamp(shakeRaw, 0, 1);
       player.lastControlAt = now;
       return;
     }
@@ -1227,20 +1325,21 @@ function printStartupInfo() {
   }
   lines.push(
     '  手机扫码地址   : ' + info.joinUrl,
-    '  HTTP 备用地址  : ' + info.joinUrlHttp + (info.secureJoin ? '  （无体感摇一摇；连点加速/手动蓄力照常可用）' : ''),
+    '  HTTP 备用地址  : ' + info.joinUrlHttp + (info.secureJoin ? '  （无摇一摇体感；只能选连点加速）' : ''),
     '  局域网地址     : ' + (info.lanAddresses.length ? info.lanAddresses.join(', ') : '未发现局域网 IPv4'),
     '  房间           : ' + info.room + ' · 最多 ' + CONFIG.maxPlayers + ' 人 · ' + CONFIG.raceDistanceM + ' 米 · 首名冲线后 ' + Math.round(CONFIG.finishWindowMs / 1000) + ' 秒收尾',
+    '  加速方式       : 连点（满速 ' + CONFIG.modeFullRates.tap + ' 次/秒）或 摇一摇（满速 ' + CONFIG.modeFullRates.shake + ' 峰值/秒）· 赛前二选一 · 开赛锁定',
     ''
   );
   if (localHttpsPort) {
     lines.push(
       '  提示：HTTPS 使用本机自签证书。手机首次扫码会提示“连接不安全”，',
-      '        点“高级/显示详细信息 → 继续访问”即可；授权后可用摇一摇加成（不授权也能连点加速 + 手动蓄力）。',
+      '        点“高级/显示详细信息 → 继续访问”即可；授权后可选「摇一摇加速」（不授权也可选「连点加速」）。',
       ''
     );
   }
   if (!localHttpsPort) {
-    lines.push('  注意：当前未启用 HTTPS。手机通过局域网 HTTP 访问时浏览器不提供摇一摇体感，', '        连点加速照常可用，并可用“手动蓄力”获得加成。', '');
+    lines.push('  注意：当前未启用 HTTPS。手机通过局域网 HTTP 访问时浏览器不提供摇一摇体感，', '        只能选择「连点加速」模式；如需摇一摇请使用 HTTPS。', '');
   }
   if (process.env.PUBLIC_URL) {
     lines.push('  PUBLIC_URL     : ' + process.env.PUBLIC_URL + '（二维码使用该地址）', '');

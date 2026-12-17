@@ -1,7 +1,7 @@
 /* ==========================================================================
    Shake Rush · 摇摇狂奔 — 手机控制器样式（v0.1.1 夜场赛马 · 体育转播）
    深绿/午夜蓝 + 金色高光 + 玩家专属色；竖屏优先（360×640 ~ 430×932）；零外部资源
-   操作模型：左右连点加速（主）+ 摇一摇 / 手动蓄力加成（可选）
+   操作模型（v0.1.2）：连点加速 / 摇一摇加速 二选一（并列、互斥、不可叠加）
    ========================================================================== */
 
 /* ---------- 设计变量 ---------- */
@@ -1150,41 +1150,6 @@ em { font-style: normal; }
 .energy-meta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .energy-title { font-size: 12px; font-weight: 900; letter-spacing: 0.03em; white-space: nowrap; line-height: 1.3; }
 .energy-hint { font-size: 10px; line-height: 1.35; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.btn-charge {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 36px;
-  padding: 0 11px 0 7px;
-  border-radius: 999px;
-  border: 1px solid rgba(246, 196, 83, 0.55);
-  background: linear-gradient(150deg, rgba(246, 196, 83, 0.2), rgba(246, 196, 83, 0.06));
-  color: var(--gold-hi);
-  font-family: var(--font-ui);
-  font-size: 12px;
-  font-weight: 900;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-  cursor: pointer;
-  touch-action: manipulation;
-  user-select: none;
-  -webkit-user-select: none;
-  transition: transform 0.08s var(--ease-out), background 0.15s, border-color 0.15s, box-shadow 0.15s, opacity 0.2s;
-  -webkit-appearance: none;
-  appearance: none;
-}
-.btn-charge-plus { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: linear-gradient(145deg, var(--gold-hi), var(--gold)); color: #221905; font-family: var(--font-num); font-size: 16px; font-weight: 700; line-height: 1; padding-bottom: 1px; }
-.btn-charge-text { pointer-events: none; }
-.btn-charge:active { transform: scale(0.95); }
-.btn-charge.is-tapped { animation: chargeTap 0.24s var(--ease-out); }
-@keyframes chargeTap {
-  0% { transform: scale(0.94); border-color: var(--gold-hi); background: rgba(246, 196, 83, 0.32); box-shadow: 0 0 22px -6px rgba(246, 196, 83, 0.8); }
-  100% { transform: scale(1); }
-}
-.energy-strip[data-sensor="active"] .btn-charge { opacity: 0.6; border-color: rgba(246, 196, 83, 0.34); }
-.energy-strip[data-sensor="active"] .btn-charge:active { opacity: 1; }
-.btn-charge.is-locked { opacity: 0.4; }
 .energy-strip[data-sensor="active"] .energy-title { color: var(--gold-hi); }
 
 .insecure-note-race { flex: 0 0 auto; padding: 6px 10px; border-radius: 11px; font-size: 10.5px; line-height: 1.4; }
@@ -1588,8 +1553,6 @@ em { font-style: normal; }
   .energy-ring-md { width: 38px; height: 38px; }
   .energy-ring-md .energy-ring-inner span { font-size: 14px; }
   .energy-ring-md::before { inset: 4px; }
-  .btn-charge { height: 33px; font-size: 11.5px; padding: 0 10px 0 6px; }
-  .btn-charge-plus { width: 19px; height: 19px; font-size: 15px; }
   .control-zone { min-height: clamp(170px, 28vh, 240px); gap: 8px; }
   .tap-pad { border-radius: 20px; }
   .tap-pad-side { width: clamp(54px, 10vh, 76px); height: clamp(54px, 10vh, 76px); border-radius: 18px; font-size: clamp(28px, 5.6vh, 40px); }
@@ -1677,4 +1640,290 @@ em { font-style: normal; }
   color: var(--ink);
   font-size: 15px;
   text-align: center;
+}
+
+/* ==========================================================================
+   v0.1.2 · 加速方式二选一 / 摇一摇操作区 / 结算频率走势图
+   ========================================================================== */
+
+/* ---------- 大厅：加速方式选择 ---------- */
+.view-lobby { gap: 7px; }
+.tag-mode { border: 1px solid rgba(246, 196, 83, 0.34); background: rgba(246, 196, 83, 0.1); color: var(--gold-hi); border-radius: 999px; }
+.mode-panel {
+  position: relative;
+  flex: 0 0 auto;
+  padding: 10px 12px 10px;
+  border-radius: 18px;
+  border: 1px solid rgba(246, 196, 83, 0.2);
+  background: linear-gradient(160deg, rgba(17, 50, 42, 0.94), rgba(6, 19, 27, 0.96));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 14px 30px -22px #000;
+}
+.mode-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.mode-locked { flex: 0 0 auto; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-faint); font-family: var(--font-num); font-size: 9px; font-weight: 700; letter-spacing: 0.1em; white-space: nowrap; line-height: 1.4; }
+.mode-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.mode-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 9px 9px 9px 8px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  background: rgba(4, 17, 19, 0.62);
+  color: var(--ink-dim);
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: border-color 0.16s, background 0.16s, box-shadow 0.16s, transform 0.08s var(--ease-out);
+}
+.mode-btn:active { transform: scale(0.98); }
+.mode-btn-icon { flex: 0 0 auto; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: rgba(255, 255, 255, 0.06); color: var(--ink-dim); transition: background 0.16s, color 0.16s; }
+.mode-btn-icon svg { width: 20px; height: 20px; }
+.mode-btn-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.mode-btn-text strong { font-size: 13.5px; font-weight: 900; color: var(--ink); letter-spacing: 0.02em; white-space: nowrap; line-height: 1.25; }
+.mode-btn-text small { font-size: 9.5px; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.mode-btn-check { position: absolute; top: -1.5px; right: -1.5px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 0 12px 0 10px; background: var(--gold); color: #1B1606; opacity: 0; transform: scale(0.6); transition: opacity 0.15s, transform 0.15s var(--ease-spring); }
+.mode-btn-check svg { width: 12px; height: 12px; }
+.mode-btn[aria-pressed="true"] { border-color: var(--gold); background: linear-gradient(155deg, rgba(246, 196, 83, 0.2), rgba(8, 26, 24, 0.86)); box-shadow: 0 0 0 1px rgba(246, 196, 83, 0.22), 0 10px 24px -16px rgba(246, 196, 83, 0.65); }
+.mode-btn[aria-pressed="true"] .mode-btn-icon { background: var(--gold); color: #1B1606; }
+.mode-btn[aria-pressed="true"] .mode-btn-text strong { color: #FFF6DC; }
+.mode-btn[aria-pressed="true"] .mode-btn-text small { color: var(--gold-hi); opacity: 0.85; }
+.mode-btn[aria-pressed="true"] .mode-btn-check { opacity: 1; transform: scale(1); }
+.mode-btn:disabled, .mode-btn[aria-disabled="true"] { opacity: 0.42; cursor: not-allowed; filter: saturate(0.35); }
+.mode-btn:disabled:active, .mode-btn[aria-disabled="true"]:active { transform: none; }
+.mode-btn.is-pending { opacity: 0.72; }
+.mode-note { margin-top: 7px; font-size: 10.5px; line-height: 1.4; color: var(--ink-faint); }
+.mode-hint { margin-top: 5px; padding: 5px 8px; border-radius: 8px; border: 1px solid rgba(246, 196, 83, 0.25); background: rgba(246, 196, 83, 0.09); color: #FFE0A6; font-size: 11px; font-weight: 700; line-height: 1.4; }
+.mode-hint[data-kind="error"] { border-color: rgba(255, 93, 93, 0.3); background: rgba(255, 93, 93, 0.11); color: #FFC7CC; }
+.mode-hint[data-kind="ok"] { border-color: rgba(111, 231, 176, 0.26); background: rgba(111, 231, 176, 0.09); color: #D9F8E7; }
+
+/* ---------- 大厅：体感检测（状态 / 授权，无数值能量） ---------- */
+.sense-body { display: flex; align-items: center; gap: 9px; margin-top: 7px; }
+.sense-signal { flex: 0 0 auto; width: 36px; height: 26px; display: flex; align-items: center; justify-content: center; gap: 2.5px; border-radius: 8px; border: 1px solid rgba(246, 196, 83, 0.2); background: rgba(246, 196, 83, 0.08); }
+.sense-signal i { display: block; width: 2.5px; border-radius: 2px; background: var(--ink-faint); height: 30%; transform-origin: 50% 50%; }
+.sense-signal i:nth-child(2) { height: 55%; }
+.sense-signal i:nth-child(3) { height: 85%; }
+.sense-signal i:nth-child(4) { height: 55%; }
+.sense-signal i:nth-child(5) { height: 30%; }
+.sense-panel[data-status="active"] .sense-signal { border-color: rgba(246, 196, 83, 0.5); background: rgba(246, 196, 83, 0.18); }
+.sense-panel[data-status="active"] .sense-signal i { background: var(--gold); animation: senseWave 1.1s ease-in-out infinite; }
+.sense-panel[data-status="active"] .sense-signal i:nth-child(2) { animation-delay: 0.1s; }
+.sense-panel[data-status="active"] .sense-signal i:nth-child(4) { animation-delay: 0.1s; }
+.sense-panel[data-status="active"] .sense-signal i:nth-child(3) { animation-delay: 0.2s; }
+.sense-panel[data-status="active"] .sense-signal i:nth-child(1),
+.sense-panel[data-status="active"] .sense-signal i:nth-child(5) { animation-delay: 0.3s; }
+.sense-panel.is-beat .sense-signal { border-color: var(--gold); box-shadow: 0 0 18px -4px var(--gold); }
+@keyframes senseWave { 0%, 100% { transform: scaleY(0.5); opacity: 0.55; } 50% { transform: scaleY(1.25); opacity: 1; } }
+.sense-tip { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--ink-dim); }
+
+/* ---------- 比赛 HUD：模式标签 / 摇一摇脉冲卡 ---------- */
+.race-id-right { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.race-chip { max-width: 56%; }
+.race-mode { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); color: var(--ink); font-size: 10.5px; font-weight: 900; letter-spacing: 0.04em; white-space: nowrap; line-height: 1; }
+#view-race[data-mode="shake"] .race-mode { border-color: rgba(246, 196, 83, 0.38); background: rgba(246, 196, 83, 0.13); color: var(--gold-hi); }
+.pulse-card { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 10px 8px; }
+.pulse-card .energy-ring { width: 42px; height: 42px; background: conic-gradient(from -90deg, var(--gold) 0 100%); box-shadow: 0 0 18px -6px var(--gold), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.pulse-card .energy-ring::before { inset: 5px; background: radial-gradient(circle at 35% 28%, #1B4137 0%, #0A1E1F 62%, #061214 100%); }
+.pulse-card .energy-ring-inner { display: none; }
+.pulse-card .energy-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pulse-card .energy-title { font-size: 12px; font-weight: 900; letter-spacing: 0.03em; color: var(--ink); white-space: nowrap; line-height: 1.3; }
+.pulse-card .energy-hint { font-size: 10px; line-height: 1.35; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pulse-card.is-beat .energy-ring { animation: ringBeat 0.34s var(--ease-out); }
+@keyframes ringBeat { 0% { transform: scale(1.18); box-shadow: 0 0 30px -4px var(--gold); } 100% { transform: scale(1); } }
+
+/* ---------- 比赛操作区：连点 / 摇一摇互斥 ---------- */
+.control-zone { display: flex; flex-direction: column; gap: 0; }
+.tap-zone { flex: 1 1 auto; min-height: 0; display: flex; gap: 9px; }
+.shake-zone {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: clamp(188px, 29vh, 300px);
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1.5px solid rgba(246, 196, 83, 0.3);
+  background: linear-gradient(158deg, #123A2D 0%, #0B2625 48%, #07171F 100%);
+  box-shadow: 0 18px 34px -18px #000, inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -3px 0 rgba(0, 0, 0, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: border-color 0.12s, box-shadow 0.12s, transform 0.08s var(--ease-out);
+}
+.shake-glow { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(85% 62% at 50% 10%, var(--me), transparent 72%); opacity: 0.32; transition: opacity 0.12s; }
+.shake-rings { position: absolute; left: 50%; top: 44%; width: 190px; height: 190px; margin: -95px 0 0 -95px; pointer-events: none; }
+.shake-rings i { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.24); animation: shakeBreath 2.8s ease-out infinite; }
+.shake-rings i:nth-child(2) { animation-delay: 0.9s; }
+.shake-rings i:nth-child(3) { animation-delay: 1.8s; }
+@keyframes shakeBreath { 0% { transform: scale(0.5); opacity: 0; } 25% { opacity: 0.55; } 100% { transform: scale(1.35); opacity: 0; } }
+.shake-stripes { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(115deg, rgba(255, 255, 255, 0) 0 16px, rgba(255, 255, 255, 0.045) 16px 18px); }
+.shake-stripes i { position: absolute; left: -40%; width: 46%; height: 3px; border-radius: 3px; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.75), transparent); opacity: 0; }
+.shake-stripes i:nth-child(1) { top: 20%; }
+.shake-stripes i:nth-child(2) { top: 40%; }
+.shake-stripes i:nth-child(3) { top: 60%; }
+.shake-stripes i:nth-child(4) { top: 80%; }
+.shake-zone.is-beat .shake-stripes i { animation: padStreak 0.32s linear; }
+.shake-zone.is-beat .shake-stripes i:nth-child(2) { animation-delay: 0.03s; }
+.shake-zone.is-beat .shake-stripes i:nth-child(3) { animation-delay: 0.06s; }
+.shake-zone.is-beat .shake-stripes i:nth-child(4) { animation-delay: 0.09s; }
+.shake-inner { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: clamp(5px, 1.1vh, 10px); padding: 14px 14px; text-align: center; pointer-events: none; }
+.shake-kicker { font-family: var(--font-num); font-size: clamp(9px, 1.2vh, 11px); font-weight: 700; letter-spacing: 0.22em; padding-left: 0.22em; color: rgba(255, 229, 155, 0.9); line-height: 1.2; }
+.shake-phone {
+  width: clamp(62px, 10.4vh, 88px);
+  height: clamp(62px, 10.4vh, 88px);
+  display: grid;
+  place-items: center;
+  border-radius: 22px;
+  border: 2px solid rgba(255, 255, 255, 0.86);
+  background: var(--me);
+  color: #0A1712;
+  box-shadow: 0 10px 22px -10px var(--me), inset 0 2px 0 rgba(255, 255, 255, 0.36), inset 0 -3px 0 rgba(0, 0, 0, 0.16);
+  animation: phoneIdle 2.2s ease-in-out infinite;
+}
+.shake-phone svg { width: 62%; height: 62%; }
+@keyframes phoneIdle { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+.shake-zone.is-beat .shake-phone { animation: phoneBeat 0.28s var(--ease-out); }
+@keyframes phoneBeat { 0% { transform: rotate(0deg) scale(1.14); filter: brightness(1.22); } 35% { transform: rotate(-7deg) scale(1.08); } 70% { transform: rotate(7deg) scale(1.05); } 100% { transform: rotate(0deg) scale(1); } }
+.shake-title { font-size: clamp(16px, 2.2vh, 21px); font-weight: 900; letter-spacing: 0.04em; line-height: 1.2; color: var(--ink); }
+.shake-sub { max-width: 270px; font-size: 11.5px; line-height: 1.5; color: var(--ink-dim); }
+.btn-race-sense {
+  pointer-events: auto;
+  margin-top: 4px;
+  height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--gold-hi), var(--gold) 55%, #E9A43C);
+  color: #1E220D;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 8px 20px -8px rgba(246, 196, 83, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  animation: senseBtnPulse 2.2s ease-in-out infinite;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.btn-race-sense:active { transform: scale(0.96); }
+.btn-race-sense:disabled { opacity: 0.6; cursor: default; animation: none; }
+.shake-zone.is-beat { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(246, 196, 83, 0.42), 0 0 38px -8px var(--me), inset 0 1px 0 rgba(255, 255, 255, 0.2); }
+.shake-zone.is-beat .shake-glow { opacity: 0.62; }
+.shake-zone.is-locked { filter: saturate(0.45) brightness(0.76); }
+.shake-ripples { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.shake-ripple { position: absolute; left: 50%; top: 44%; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.72); background: radial-gradient(circle, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 70%); box-shadow: 0 0 22px -4px var(--me), inset 0 0 22px rgba(255, 255, 255, 0.16); pointer-events: none; animation: shakeRipple 0.56s ease-out forwards; }
+@keyframes shakeRipple { 0% { transform: scale(0.35); opacity: 0.95; } 100% { transform: scale(2.7); opacity: 0; } }
+
+/* ---------- 结果页：固定倒计时 + 滚动内容 + 频率走势图 ---------- */
+.view-result { gap: 6px; padding-top: 2px; overflow: hidden; }
+.result-scroll { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-right: 1px; }
+.result-scroll > * { flex: 0 0 auto; }
+.view-result > .result-next { flex: 0 0 auto; margin-top: 0; }
+.result-tags { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.result-mode { padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(246, 196, 83, 0.28); background: rgba(246, 196, 83, 0.08); color: var(--gold-hi); font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; line-height: 1.4; }
+.rate-card { flex: 0 0 auto; padding: 9px 11px 9px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04); }
+.rate-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+.rate-title-wrap { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.rate-title { font-size: 13.5px; font-weight: 900; letter-spacing: 0.04em; color: var(--ink); white-space: nowrap; line-height: 1.3; }
+.rate-sub { font-family: var(--font-num); font-size: 8.5px; font-weight: 700; letter-spacing: 0.16em; color: var(--gold); opacity: 0.85; white-space: nowrap; }
+.rate-mode { flex: 0 0 auto; padding: 2px 7px; border-radius: 999px; border: 1px solid rgba(246, 196, 83, 0.28); background: rgba(246, 196, 83, 0.08); color: var(--gold-hi); font-size: 10px; font-weight: 700; white-space: nowrap; line-height: 1.4; }
+.rate-stats { display: flex; align-items: baseline; gap: 10px; margin-bottom: 5px; min-width: 0; }
+.rate-stat { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.rate-stat-cap { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: var(--ink-faint); }
+.rate-stat strong { font-family: var(--font-num); font-size: 14px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+.rate-legend { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; color: var(--ink-faint); white-space: nowrap; }
+.rate-legend i { display: inline-block; width: 13px; height: 0; border-top: 2px solid var(--gold); margin-left: 4px; vertical-align: middle; }
+.rate-legend i.lg-line { border-top-color: var(--me); }
+.rate-legend i.lg-dash { border-top-style: dashed; border-top-color: var(--gold); }
+.rate-canvas-wrap { position: relative; width: 100%; height: 112px; border-radius: 10px; overflow: hidden; background: rgba(3, 12, 14, 0.55); border: 1px solid rgba(255, 255, 255, 0.05); }
+#rate-chart { display: block; width: 100%; height: 100%; }
+
+/* ---------- v0.1.2 紧凑屏适配 ---------- */
+@media (max-height: 700px) {
+  .view-lobby { gap: 6px; }
+  .lobby-card { padding: 8px 12px 8px; border-radius: 17px; }
+  .lobby-card-top { margin-bottom: 5px; padding-bottom: 4px; }
+  .avatar { width: 44px; height: 44px; border-radius: 12px; font-size: 20px; }
+  .lobby-name { font-size: 20px; }
+  .lobby-ready { margin-top: 6px; padding: 5px 9px; font-size: 12px; border-radius: 10px; }
+  .lobby-sub { display: none; }
+  .mode-panel { padding: 7px 10px 8px; border-radius: 16px; }
+  .mode-head { margin-bottom: 5px; }
+  .mode-btn { padding: 6px 6px 6px 7px; gap: 7px; border-radius: 12px; }
+  .mode-btn-icon { width: 28px; height: 28px; border-radius: 8px; }
+  .mode-btn-icon svg { width: 18px; height: 18px; }
+  .mode-btn-text strong { font-size: 12.5px; }
+  .mode-btn-text small { font-size: 9px; }
+  .mode-btn-check { width: 18px; height: 18px; }
+  .mode-note { margin-top: 4px; font-size: 9.5px; line-height: 1.35; }
+  .mode-hint { margin-top: 3px; padding: 4px 7px; font-size: 10px; }
+  .sense-panel { padding: 7px 10px; border-radius: 15px; }
+  .sense-body { margin-top: 5px; gap: 8px; }
+  .sense-signal { width: 32px; height: 24px; }
+  .sense-tip { font-size: 10.5px; line-height: 1.4; }
+  .sense-panel .panel-title { font-size: 13px; }
+  .lobby-players-head { margin-bottom: 5px; }
+  .lobby-tips .panel-title { display: none; }
+  .lobby-tip-grid { margin-top: 0; gap: 6px; }
+  .lobby-tip-grid li { padding: 6px 8px 6px; }
+  .lobby-actions { padding-top: 4px; }
+  .btn-leave { height: 36px; }
+  .pulse-card { padding: 6px 9px; gap: 7px; }
+  .pulse-card .energy-ring { width: 38px; height: 38px; }
+  .pulse-card .energy-title { font-size: 11.5px; }
+  .pulse-card .energy-hint { font-size: 9.5px; }
+  .tap-zone { gap: 8px; }
+  .shake-zone { border-radius: 20px; }
+  .shake-inner { gap: 5px; padding: 10px 8px; }
+  .shake-phone { width: clamp(52px, 9.4vh, 74px); height: clamp(52px, 9.4vh, 74px); border-radius: 18px; }
+  .shake-title { font-size: clamp(15px, 2.1vh, 19px); }
+  .shake-sub { font-size: 10.5px; }
+  .btn-race-sense { height: 34px; font-size: 12px; margin-top: 2px; }
+  .result-scroll { gap: 5px; }
+  .result-mode { font-size: 9.5px; padding: 1px 6px; }
+  .rate-card { padding: 7px 9px 7px; border-radius: 14px; }
+  .rate-head { margin-bottom: 3px; }
+  .rate-title { font-size: 12.5px; }
+  .rate-sub { font-size: 8px; }
+  .rate-mode { font-size: 9.5px; padding: 1px 6px; }
+  .rate-stats { margin-bottom: 3px; gap: 8px; }
+  .rate-stat strong { font-size: 12.5px; }
+  .rate-stat-cap { font-size: 9.5px; }
+  .rate-legend { font-size: 9px; }
+  .rate-canvas-wrap { height: 92px; }
+}
+@media (max-width: 340px) {
+  .rate-legend { display: none; }
+  .mode-btn-text small { display: none; }
+  .mode-locked { display: none; }
+  .pulse-card .energy-hint { display: none; }
+}
+@media (min-width: 420px) {
+  .rate-canvas-wrap { height: 124px; }
+  .mode-btn-text strong { font-size: 14.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shake-rings i, .shake-phone, .shake-zone.is-beat .shake-phone, .pulse-card.is-beat .energy-ring,
+  .shake-ripple, .sense-signal i, .btn-race-sense, .mode-btn-check { animation: none !important; }
+  .shake-zone.is-beat .shake-stripes i { animation: none !important; }
+}
+
+/* ---------- v0.1.2 补充：玩家模式标签 / 摇动拒绝反馈 ---------- */
+.player-chip-mode { flex: 0 0 auto; padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.05); color: var(--ink-dim); font-size: 9px; font-weight: 700; line-height: 1.4; white-space: nowrap; }
+.player-chip-mode.is-me-mode { border-color: rgba(246, 196, 83, 0.36); background: rgba(246, 196, 83, 0.12); color: var(--gold-hi); }
+.shake-zone.is-deny { animation: padDeny 0.28s ease; }
+.sense-panel.is-beat { border-color: rgba(246, 196, 83, 0.5); }
+@media (prefers-reduced-motion: reduce) {
+  .shake-zone.is-deny, .sense-panel.is-beat { animation: none !important; }
 }

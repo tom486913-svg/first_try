@@ -1,95 +1,94 @@
-# Shake Rush v0.1.1 · 开发任务书（赛马 · 连点加速 · 体育转播）
+# Shake Rush v0.1.2 · 开发任务书（连点 / 摇一摇二选一 + 频率走势图）
 
-版本：**v0.1.1** ｜ 协议唯一契约：`docs/protocol.md` ｜ 服务端已按新协议实现：`server.js`
+版本：**v0.1.2** ｜ 协议唯一契约：`docs/protocol.md` ｜ 服务端已按新协议实现：`server.js`
 
-## 产品一句话
-夜场赛马体育转播：8 位玩家扫码加入，各自拥有专属颜色的骑手与赛马；手机**快速连点**（主操作）并可用**摇一摇**（保留的加成）让自己的赛马在 200 米赛道上冲刺。首名冲线后开启 5 秒收尾窗口：能冲线的按时间排名，跑不完的按距离排名。
+## 本次修正与新增（用户原话要点）
+1. **连点与摇一摇是两种并列、可选的加速方式**：玩家在赛前选择「连点加速」或「摇一摇加速」其中之一；**不是加成、不能叠加、不能混用**。上一版把摇一摇做成“连点之外的加成/手动蓄力”是理解错误，本次彻底移除加成与“手动蓄力”。
+2. **配速匹配**：两种模式分别按满速频率归一化到同一速度曲线：`tap` 满速 8 次/秒，`shake` 满速 6 次/秒（服务端 `config.modeFullRates`），满速都对应最高 8.5 m/s；`target = clamp(rate / fullRate(mode), 0, 1)`。
+3. **连点实时频率**：连点模式在手机比赛中显示自己的实时手速（次/秒）；**摇一摇模式在比赛过程中不显示频率数字/走势图**（摇的时候没法看）。
+4. **结算走势图**：结果页给频率走势图——连点看手速走势，摇一摇看摇速走势（两者都有）。手机结果页显示自己的走势图 + 均值/峰值；大屏结果页展示所有玩家的频率走势（建议归一化为节奏强度 0–100%）并显示各玩家的模式与原始均值/峰值（次/秒）。
+5. 其余（200m / 30s / 首名冲线后 5 秒收尾 / 冲线看时间未完赛看距离 / 体育转播赛马 / 无长按加速）保持 v0.1.1 行为。
 
-## 本次改动核心（必须全部体现）
-1. **彻底去掉“长按/按住加速”**：手机端点击才加速、长按无效；任何界面、提示、aria-label 不得再出现“按住加速”作为操作。
-2. **主题改为赛马**：8 位玩家 = 8 个专属颜色（骑手服、号码布、马鞍布、赛道/卡片/手机同色）；从夜场街机风转为**体育转播风**（专业转播图层、数据条、官方成绩单质感）。
-3. **200 米 + 镜头滚动 + 速度差可见**：30 秒上限、首名冲线后 5 秒收尾；冲线者按 `finishTimeMs` 计时，未完赛按 `distance` 排序。
-4. **赛马动作必须细调**：不是简单滑动的贴图，要有清晰、流畅、可辨识的奔跑/冲刺/冲线/庆祝动作（详见大屏端要求）。
-5. **摇一摇保留**：仍是可选加速通道，公式见协议 §2；无体感/HTTP/拒绝授权时不得卡死主流程。
-6. **功能稳定项保持**：加入/退出、重连、刷新恢复、XSS 文本渲染、20Hz 控制、无外部网络资源、1920×1080 与 1280×720 无溢出、手机 390×844 与 360×640 不横向溢出。
+## 协议变化摘要（详见 docs/protocol.md）
+- `config`：移除 `tapRateCap/tapWindowMs/shakeBonusFactor`，新增 `rateWindowMs: 750`、`modeFullRates: { tap: 8, shake: 6 }`。
+- 玩家新增 `mode: "tap" | "shake"`（加入默认 tap；大厅内可发 `{"type":"player:mode","mode":"tap"|"shake"}` 切换，开赛锁定，非 lobby 返回 `MODE_LOCKED`）。
+- 控制包改为 `{"type":"player:control","events": n}`（20Hz；`events` = 距上一包新增的有效事件数：tap=按下次数，shake=有效摇动峰值次数；整数 0..12；空闲发 0）。没有 `taps`/`shake`/`button` 字段。
+- `state`/`tick` 玩家字段：移除 `tapRate`/`shake`，新增 `mode`、`rate`（当前模式有效频率，次/秒，封顶为该模式满速）；`state` 的 `finished` 阶段额外带 `rateHistory: [{t, rate}]`、`avgRate`、`peakRate`（其他阶段为 `[]`、`0`、`0`）。`tick` 不带 history。
+- 服务端每秒采样一次 `rate`（冲线/结束时补末次采样）；均值按时间加权，峰值为采样最大值；冲线后不再采样。详见协议 §2.3。
 
 ## 文件归属（严禁改别人的文件）
 | 角色 | 文件 |
 |---|---|
-| Lead | `server.js`、`docs/*`、`README.md`、`CHANGELOG.md`、`package.json`、`tests/*` |
-| 大屏端 | `public/screen.html`、`public/css/screen.css`、`public/js/screen.js`、`public/js/screen-track.js`、`public/js/screen-audio.js`（可新增 `public/js/screen-*.js`） |
-| 手机端 | `public/play.html`、`public/css/play.css`、`public/js/play.js`、`public/js/play-motion.js`（可新增 `public/js/play-*.js`） |
+| Lead | `server.js`、`docs/*`、`README.md`、`CHANGELOG.md`、`package.json`、`tests/e2e.test.mjs` 由 QA 改 |
+| 手机端 | `public/play.html`、`public/css/play.css`、`public/js/play.js`、`public/js/play-motion.js`（可加 `public/js/play-*.js`） |
+| 大屏端 | `public/screen.html`、`public/css/screen.css`、`public/js/screen.js`、`public/js/screen-track.js`、`public/js/screen-horse.js`、`public/js/screen-audio.js`（可加 `public/js/screen-*.js`） |
+| QA | `tests/**`、`docs/qa-report.md`、`test-results/**` |
 
-协议只读：`docs/protocol.md`。测试时请用独立端口，例如 PowerShell：`$env:PORT='18380'; $env:HTTPS_PORT='18343'; $env:NO_HTTPS='1'; node server.js`（测完停掉自己的进程；不要占用 8080/8443，也不要修改根目录 .cert）。
+测试用独立端口（避免 8080/8443，别动根目录 .cert）：PowerShell 示例 `$env:PORT='18480'; $env:HTTPS_PORT='18443'; $env:NO_HTTPS='1'; node server.js`。
 
-## 一、大屏端（`/screen`）
+## 一、手机端（`/play`）
 
-### 视觉方向：体育转播 + 赛马
-- 参考电视赛马/体育直播包装（不要照抄任何具体频道/游戏）：画面像一场专业赛事直播，而非街机霓虹。
-- 色彩：深墨绿/午夜蓝底 + 草地绿赛道 + 金/白高对比字幕条 + 选手专属色；转播图层用利落的大色块、细线、圆角数据条、等宽/窄体数字（系统字体栈，无外网字体）。
-- 信息层级清晰：顶部赛事包装（Logo/轮次/LIVE/计时/状态/连接）→ 赛场主体（滚动赛道 + 赛马 + 名次/手速/差距）→ 底部转播数据条/领奖结果。
-- 无任何外部网络资源（字体、图片、CDN 全部禁止）；图形用 CSS/SVG/Canvas 自绘或本地 `public/assets/`。不依赖 ComfyUI 生成结果也能完整运行。
+### 必须实现的 UI / 交互
+1. **赛前大厅的加速方式选择**（核心）：
+   - 在 `#view-lobby` 内提供醒目的二选一控件：`#mode-switch` 内放两个按钮 `#mode-tap`（文案如“连点加速”）与 `#mode-shake`（文案如“摇一摇加速”）；当前选中态用 class/aria-pressed + 文案明确显示；旁边显示一句说明：“两种方式二选一，满速难度已匹配，开赛后不可切换”。
+   - 切换模式发送 `{"type":"player:mode","mode":...}`；根据服务端 `state` 中自己的 `mode` 渲染（重连/刷新恢复模式）。开赛后（countdown/racing/finished/wait 等）不能切换；大厅中每次切换后等 state 或直接更新选中态。
+   - `tap` 默认可用；`shake` 仅在体感可用时允许：
+     * `isSecureContext === false` 或 `DeviceMotionEvent` 不存在 → `#mode-shake` 置灰禁用并显示提示“当前连接/浏览器不支持摇一摇，请用连点加速”（不得让用户卡在 shake 模式）。
+     * iOS 等有 `requestPermission` 的浏览器：用户点击 `#mode-shake` 的**同步 click 回调**里直接调用 `engine.requestPermission()`；授权成功后再发送 `player:mode: shake`；拒绝/失败则**留在 tap 模式**并显示中文提示/重试入口。若已授权，直接切换。
+     * 无 `requestPermission` 的浏览器：点击 `#mode-shake` 时调用 `engine.start()/requestPermission()` 开始监听并切到 shake（引擎无事件 2.8s 会给出提示；若之后发现不可用，提示用户切回连点；大厅内可随时切回 `#mode-tap`）。
+     * 等待大厅（`#view-lobby`）可保留/调整体感状态说明与“开启体感”按钮（如保留 `#lobby-sense-btn`），用于 shake 模式授权/测试；但**移除旧 `#lobby-tap-btn` 手动点按蓄力测试/手动加能量**（不再存在手动蓄力概念）。
+   - 玩家切换模式后大屏（通过 state）会看到；手机等待页/比赛页可显示当前模式小标签（如 `#race-mode` = “连点” / “摇一摇”）。
+2. **比赛界面（`#view-race`）按模式切换，互斥显示**：
+   - 公共 HUD 保留：`#race-name`、`#race-rank`、`#race-total`、`#race-round`、`#race-timer`、`#timer-cap`、`#race-distance`、`#race-dist-total`（200）、`#race-speed`、`#race-ring`/`#race-energy-num`（仅 shake 模式可用于非数值脉冲反馈，tap 模式不要显示能量环）、`#countdown-overlay`、`#finish-overlay`、`#closing-banner` 等。
+   - **tap 模式**：
+     * 保留左右两个大点击区 `#tap-left`、`#tap-right`（每次 `pointerdown` 计 1 个待发事件；长按不连续计；键盘 Space/J/F 每次非 repeat 按下计 1 个）；
+     * 显示实时手速 `#race-tap-rate`（如 `8.0 次/秒`，本地最近 750ms 窗口，上限 8；这是用户要求保留的实时频率显示）；
+     * 不出现摇一摇操作区/能量环/手动蓄力。
+   - **shake 模式**：
+     * 不显示 `#tap-left/#tap-right`（移除或隐藏，确保不可见且不响应）；用醒目的摇动操作区 `#shake-zone`（提示“握紧手机，快速左右摇动！”+ 非数值的脉冲/波纹/马匹奔跑氛围反馈）；
+     * **比赛过程中不显示任何频率数字或走势图**（`#race-tap-rate` 隐藏/为空；不要写“摇速 x.x 次/秒”；不渲染 chart）；
+     * 设备运动引擎每次 `onShake` 回调在 `mode==='shake' && racing && !finished && visible && focused` 时累计 `pendingEvents++`（不读取/不使用能量作为速度）；
+     * 若刷新后在 shake 模式但 iOS 权限未授权：在 `#shake-zone` 内显示 `#race-sense-btn`“开启体感继续”，点击同步调用 `requestPermission()`；授权成功后恢复；拒绝则提示“请在下一轮大厅改用连点模式”（开赛后不可切模式）；
+     * 键盘调试：`S` 每按一次（非 repeat）在 shake 模式模拟 1 次有效摇动；tap 模式不响应 S。
+   - **彻底移除**：`#btn-charge`、手动蓄力、`#pad-accel/#pad-charge` 及所有“按住加速/长按加速/组合加成/手动蓄力”的 UI 文案、aria-label、提示。
+3. **控制包与生命周期**：
+   - 仅当 `joined && phase==='racing' && !自己已冲线 && connected && 页面可见 && 有焦点 && body[data-view='race']` 时 20Hz 发送 `{type:'player:control', events: pendingEvents}`，发送后清零 pendingEvents；空闲发 `events:0`。
+   - 离开 racing、冲线、blur、visibilitychange(hidden)、断线、pagehide、退出时停发并清零 pendingEvents；focus/visible 恢复后继续。
+   - 冲线/收尾/结果逻辑、断线重连自动 `player:join`、刷新恢复（含 mode 恢复）保持现有行为；已冲线后停发控制包。
+4. **结果页走势图（两种模式都要）**：
+   - 在 `#view-result` 增加“频率走势”卡片（放在官方成绩列表下方或上方，保持 360×640 不横向溢出、关键内容可见；必要时允许该页纵向滚动，但不能挤掉下一轮倒计时/返回大厅）。
+   - 元素：`#rate-chart`（canvas 或 svg，建议 canvas 并在渲染后设置 `data-point-count`、`data-mode` 属性）、标题 `#rate-chart-title`（tap：“手速走势”；shake：“摇速走势”）、`#rate-avg`（如 `6.8 次/秒`）、`#rate-peak`（如 `8.0 次/秒`）、可加 `#rate-mode` 标签。也可保留 `#result-finish-time` 等现有元素。
+   - 数据：用 finished state 中自己的 `rateHistory`（`[{t, rate}]`）、`avgRate`、`peakRate`、`mode`；x 轴为时间 0..30s（曲线采样止于冲线/比赛结束；可画到 `max(30000, lastT)` 或 30s），y 轴 0..`config.modeFullRates[mode]`（8 或 6 次/秒）；用玩家颜色画折线+面积/渐变，标出均值线或峰值点，网格/坐标刻度清晰。无数据/空数组时显示“暂无采样”。
+   - 均值/峰值直接显示服务端 `avgRate`/`peakRate`（单位 次/秒）；比赛中的实时手速上限用 `config.modeFullRates.tap`。
+   - 可在结果头部/主卡显示“连点模式/摇一摇模式”标签。
+5. **视觉**：沿用 v0.1.1 体育转播/赛马风；新增模式选择器与走势图卡片风格统一；无外链；昵称/文本仍只用 textContent。
 
-### 赛场与镜头（Canvas，核心）
-- **200 米赛道、8 条跑道**；镜头跟随领先者（可视窗口约 45–55 米，可微调），起点在 0m、终点在 200m。选手位置按实际距离映射到世界坐标，镜头平移让领先者保持在约 70% 画面处；领先者冲线后镜头停在终点区域，后来者从左侧进入画面。
-- 赛道细节：草皮条纹/割草纹理、白色栏杆、每 10m 距离牌、起点闸门、终点门柱与格纹/终点线、终点旁的 photo-finish 标记、背景看台/观众剪影/泛光灯/广告板（静态或缓慢视差，不要喧宾夺主）。
-- **8 位固定跑道的左侧转播条**（不随镜头滚动）：赛道号 1–8、玩家颜色条、昵称、实时速度（km/h）、手速（`tapRate` 次/秒）、当前名次、状态（比赛中/冲线时间/掉线/获胜）。与 Canvas 中跑者位置一致；昵称过长用省略号。
-- **底部/侧边数据条**：实时排行榜（按 `rank` 排序）或完整榜单；显示名次、颜色、昵称、差距（领先/落后米数或“冲线 00:24.18”/“未完赛”）。8 人时也必须全部可见、不遮挡赛场。
-- **全程迷你赛道 0–200m**：显示所有选手的彩色位置点/赛马标记、镜头窗口范围、终点旗；落后看不见的选手也能在迷你图上定位。
-- **首名冲线后的收尾状态**（`closing=true`）：顶部计时区明显切换成“收尾冲刺”样式（剩余 `remainingMs` 秒数，≤ 5s），提示“首名已冲线 · 冲线看时间 / 未完赛看距离”；收尾期间未完赛选手继续奔跑。
-- 时间显示：`elapsedMs` 计时向上（建议 `mm:ss.cc`，如 `00:24.18`），倒计时阶段显示 3-2-1，`closing` 时同时显示收尾剩余秒数。
+### 手机端自测建议
+- 真实 Chrome（playwright-core 已装；Chrome：`C:\Program Files\Google\Chrome\Application\chrome.exe`），390×844 与 360×640。
+- 用 ws 当大屏主持人：加入→大厅切 `tap`/`shake`（检查服务端 state 的 mode 更新、开赛前可切、开赛后不可切）→ 开赛。
+- tap：真实点击左右 pad → 服务端收到 events 计数、tapRate→rate=8 时 speed≈1；实时 `#race-tap-rate` 显示；长按只 1 个事件。
+- shake：模拟 iOS permission granted + 合成 devicemotion（或键盘 S）→ 服务端 events、rate 按 6/s 满速；比赛界面无任何频率数字/chart（断言 `#race-tap-rate` 不可见、无 canvas 在 race view 显示）；大厅/结果页走势图出现。
+- 结果页：完成两轮（一轮冲线、一轮未完赛），确认 `#rate-chart` 尺寸>0、`data-point-count` 与 state rateHistory 长度一致、均值/峰值文本与 state 一致、canvas 有非空像素；截图保存 `test-results/phone-v012/`。
+- 不修改 server.js/docs/tests/package.json。若发现服务端 bug 记录 docs/agent-notes-phone-v012.md 并汇报。
 
-### 赛马动作（重点验收项，必须细调）
-- 每匹马由 Canvas 程序化绘制（侧视、面朝右）：躯干、脖颈、头、耳、鬃毛、尾巴、四条腿（上/下两段+蹄）、鞍具、号码布（1–8）、骑手（头盔/骑手服取玩家颜色、前倾、手臂/马鞭动作）。
-- **奔跑动画**：随速度变化的步频（低速慢跑/快步，高速冲刺），四拍袭步或接近的跑步循环——后腿/前腿相位错开、腾空期、落蹄扬尘；身体上下起伏 + 前后俯仰、头颈前伸与点动、鬃毛尾巴飘动；骑手随马起伏、俯身、推缰/扬鞭；速度越快步频/摆幅/尘土/速度线越强。**禁止四条腿僵硬同步摆动或整个人马像贴纸平移**。
-- 起跑前（大厅/倒计时）：马匹在闸门/起跑线待命——呼吸、刨蹄、甩尾、骑手调整姿势；可用“闸门打开”过渡到起跑。
-- 冲线：清晰冲线反馈（金色闪光 / “冲线”印章 + 时间），已冲线选手在终点减速/庆祝；结果页领奖台展示前三名（马+骑手形象）与完整成绩。
-- 不同选手：骑手服/号码布/鞍布用玩家颜色，马匹搭配不同毛色（枣红/深棕/黑/灰白等）与配饰，保证 8 匹同屏有区分度且风格统一。
-- 每帧性能：8 匹马 + 背景 60fps 流畅（缓存静态层、控制粒子数量）；1920×1080 与 1280×720 都不掉帧。
+## 二、大屏端（`/screen`）
 
-### 阶段 UI（必须完整）
-1. **lobby（赛前亮相/参赛名单）**：转播风格主视觉 + 醒目扫码加入卡（用 `/api/join-info` 的 `qrDataUrl` 与 `joinUrl`，`qrDataUrl=null` 时降级显示链接）+ 已加入选手名单（最多 8 人，按 lane，有颜色/昵称，空位显示“待定/虚位以待”）+ 主持人卡片：大按钮“开闸起跑/开始比赛”（0 人禁用；支持 Enter/空格）+ 玩法说明（连点加速 / 摇一摇加成 / 200 米 / 冲线看时间·未完赛看距离）。二维码必须来自接口返回，不要用 location.origin 拼。
-2. **countdown**：闸门/起跑线前 8 位选手就位，大号 3→2→1 倒计时（`tick.remainingMs` 驱动，平滑），显示“即将开闸”；倒计时结束瞬间给 GO/开闸反馈。
-3. **racing**：滚动镜头比赛；顶部转播计时条；实时名次/速度/手速；收尾窗口（`closing`）切换明显；全部完赛或时间到后进入 finished。
-4. **finished**：转播“官方成绩 / OFFICIAL RESULTS”层：前三名领奖台（名次、昵称、颜色、冲线时间或未完赛距离）+ 完整名次 1..8 表（冲线者显示 `冲线 mm:ss.cc`，未完赛显示 `未完赛 · xx.x m`；未参加的空位或 ghost 行）+ 自动回大厅倒计时 + “返回大厅”按钮（`host:reset`）。
+### 必须实现的改动
+1. **模式标识与实时频率**：
+   - 玩家模式来自 `state`/`tick` 的 `mode`（`tap`=连点，`shake`=摇一摇）。
+   - 大厅（参赛名单/选手入场 chip）显示每位选手的 mode 标签（如“连点”/“摇一摇”）；模式切换导致 state 广播时更新。
+   - 左侧赛道信息条、底部实时榜单卡片、领奖台/成绩行：显示 mode 小标签；实时频率文案按模式区分：`tap` → “手速 x.x”（次/秒），`shake` → “摇速 x.x”（次/秒）；用 `player.rate`（不再读 tapRate/shake）。已冲线选手速度/频率显示 0（按现有逻辑）。
+   - 其余实时逻辑（排名、差距、closing 收尾窗口、remainingMs、elapsedMs）保持。
+2. **结算频率走势图（核心新增）**：
+   - 在 `#results` 官方成绩层中新增“频率走势 / RATE TELEMETRY”图表区域：`#rateChart`（canvas 或 svg）+ 图例 `#rateChartLegend` + 无数据兜底 `#rateChartEmpty`（默认 hidden）。
+   - 图表数据来自 finished state：每个玩家 `rateHistory`/`avgRate`/`peakRate`/`mode`。建议把所有玩家曲线按 `rate / fullRate(mode)` 归一化为“节奏强度 0–100%”同图对比（y 轴 0–100%，x 轴 0–30s 或最晚采样时间）；每条曲线用玩家颜色，可按名次/颜色区分；末尾可标记。坐标轴/网格/刻度简单清晰，无外链库（Canvas/SVG 手绘）。
+   - 图例或成绩区域展示每位玩家（至少前三/全部 8 人，视布局）的模式与原始频率：`连点 · 均值 7.8 / 峰值 8.0 次/秒` 或 `摇一摇 · 均值 4.6 / 峰值 5.6 次/秒`；可在领奖台头像下的 meta 中加 `连点/摇一摇 · 峰值 x.x 次/秒`；完整成绩列表每行加 mode 徽标/峰值。
+   - 结果页布局需同时容纳：官方成绩标题、前三领奖台（保留 `#podium1/2/3`、`.po-name`）、频率走势图、完整名次 8 行（`#boardList`）、自动回大厅倒计时 `#autoNextSec`、返回大厅按钮 `#resultsResetBtn`。1920×1080 与 1280×720 下均不得溢出/滚动条/互相遮挡；若空间紧张，请压缩领奖台高度/重排（如左列上半领奖台、下半走势图；右列完整成绩），保证三者都清晰可读。
+   - 结果页 DOM 钩子必须保留：`#results.is-open`、`#resultsResetBtn`、`#boardList`、`#podium1/#podium2/#podium3`（每个含 `.po-name`，缺位 `.is-ghost`）、`#autoNextSec`、`#rcDigits`；新增 `#rateChart`（渲染后设 `data-series-count` = 玩家数/曲线数，空数据时隐藏并显示 `#rateChartEmpty`）、`#rateChartLegend`。
+   - 所有 `rateHistory` 可能少于 30 点（冲线早/采样补点）；空/单人/全 0 数据都要优雅显示（空数据或全 0 仍可显示平线/空态）。模式切换/新一轮时清空重置图表。
+3. 保持 v0.1.1 已有：赛马动画、体育转播包装、200m 镜头/迷你赛道、closing 收尾、results 冲线/未完赛展示、所有 DOM 钩子、无外链、XSS 安全、音效/全屏/重连等。
+4. 不要改 server.js/docs/tests/package.json；若怀疑服务端 bug 记录 docs/agent-notes-screen-v012.md 并汇报。
 
-### 交互与工程
-- 网络：同源 `ws(s)://.../ws`；连接后发 `screen:hello`，重连后重发；处理 `welcome`/`state`/`tick`/`error`/`pong`；按 `serverTime` 丢弃旧包；断线 0.5→4s 退避+抖动自动重连、心跳与延迟显示。
-- 主持人：开始按钮 / Enter / 空格（仅 lobby）、`R` 重置（倒计时/比赛/结果阶段；lobby 忽略），防重复点击；服务端 `error.message` 以 Toast 显示。
-- 音效（可选，加分）：WebAudio 合成开闸/马蹄/冲线/结果号角；默认关闭，用户手势内开关，不能因自动播放报错。
-- 安全：所有昵称/文本用 `textContent` 渲染，禁止拼 `innerHTML`。
-- 必须保留/提供的 DOM 钩子（测试与可访问性用）：`#stage` 带 `data-phase`、`#netText`（连接状态文本）、`#joinCard`（含二维码 img 与 `#joinCount`）、`#startBtn`、`#resetBtnRace`、`#results`（打开时加 `.is-open`）、`#resultsResetBtn`、`#boardList`（完整成绩普通行）、`#podium1/#podium2/#podium3`（每个含 `.po-name` 与 `.is-ghost` 缺位状态；id 与名次对应，不按视觉左右位置互换）、`#autoNextSec`、`#rcDigits`（当前计时文本）。
-- 响应式：延续 1920×1080 固定舞台 + JS 等比缩放（1280×720 无滚动条/无溢出）；结果页完整榜单 8 行都能看到。
-- 旧协议字段 `button` 已删除；现协议字段：`tapRate`、`shake`、`finished`、`finishTimeMs`、`closing`、`elapsedMs`、`rank`、`distance`、`speed`。
-
-## 二、手机端（`/play`）
-
-### 视觉方向
-- 保留移动端友好的大按钮与清晰层级，视觉从街机霓虹改为**体育转播/赛马主题**（深绿/午夜蓝 + 玩家专属色 + 金色高光；可加入赛马/号码布/冲线元素），不要照搬任何已有游戏或动漫 IP。
-- 仍以 390×844 与 360×640 优先；无横向溢出、无外链资源；昵称只走 `textContent`/`value`。
-
-### 控制（必须严格按需求）
-- **只有连点加速，没有长按加速**：比赛界面下方放两个大的点击区 `#tap-left`、`#tap-right`（左右各一，两拇指可交替/同时点；每次 `pointerdown` 计 1 次 tap，长按不产生连续 tap）。按钮文案如“连点加速 / 左 / 右”，aria-label 不要写“按住”。按下要有即时视觉反馈（按压缩放、波纹/火星、飘字、可选短震动），本地即时显示手速，每 50ms 控制包上报期间累计的 `taps`。
-- **摇一摇保留**：沿用 `play-motion.js` 的权限/体感引擎与能量环；`shake` 能量随 20Hz 控制包上报。等待大厅保留“开启体感”与测试区。iOS 需在点击回调内同步调用 `requestPermission()`；非安全上下文/拒绝/无 API/2.8s 无事件等分支保持现有良好处理。
-- **手动蓄力降级**：在体感不可用/未开启/被拒绝时，比赛界面提供明显的 `#btn-charge`（文案“手动蓄力”，可每次点击给摇一摇能量 +0.34 左右并衰减，用于无体感设备与测试）；等待大厅保留点按蓄力测试。体感处于 active 时可隐藏或淡化手动蓄力，但任何情况下主流程（连点）必须可用。
-- 键盘调试（方便 QA）：焦点不在输入框时，`Space` / `J` / `F` 每按一次（忽略按住自动重复）计 1 次 tap；`S` 模拟一次摇动（+能量）。不要用“按住空格连续加速”。
-- 控制包：仅 `joined && phase==='racing' && !自己已冲线 && 已连接 && 页面可见 && 有焦点` 时 20Hz 发送 `{type:'player:control', taps, shake}`（空闲也发 0/0 空包）；离开 racing、冲线、blur、`visibilitychange(hidden)`、断线、退出时停发并清零 taps 与能量；切回后恢复。按下 tap 应立刻累计，50ms 内发出。
-
-### 视图与阶段
-- 保留现有 6 个视图结构与 body `data-view`：`boot` / `join` / `wait` / `lobby` / `race` / `result`；保留登录/重连/身份/退出逻辑（`localStorage`：`shakeRush.name`、`shakeRush.clientId`、`shakeRush.playerId`）。
-- 加入界面：昵称 1~12 码点校验；`finished` 阶段未加入者看到“即将开始下一轮”；`ROOM_FULL`/`ROOM_LOCKED`/`RACE_FINISHED` 展示中文 error 并可重试。
-- 大厅：玩家颜色/昵称/赛道号、已就位名单、体感面板（开启体感 / 点按蓄力测试）、玩法卡片（连点加速 / 摇一摇加成 / 冲线看时间·未完赛看距离）、退出按钮。不得出现“按住加速”玩法文案。
-- 比赛视图（关键 id 供 QA）：`#view-race`、`#race-name`、`#race-rank`、`#race-total`、`#race-round`、`#race-timer`、`#timer-cap`（剩余时间 → 收尾时改为“收尾冲刺”）、`#race-distance`、`#race-dist-total`（200）、`#race-speed`、`#race-tap-rate`（当前手速，如 `6.4 次/秒` 或数字+单位）、`#race-ring`/`#race-energy-num`、`#tap-left`、`#tap-right`、`#btn-charge`、`#finish-overlay`/`#finish-rank`/`#finish-sub`、`#countdown-overlay`、`#countdown-num`、`#go-flash`。
-  - HUD：自己的颜色/昵称/名次（第 X 名 / 共 N 人）、轮次、计时（`remainingMs`，收尾时切换标题与样式，`closing` 时高亮“收尾冲刺”）、进度条（x / 200 米 + 全员位置点）、速度 km/h（`Math.round(speed * maxSpeedMps * 3.6)` 或保留现有换算）、手速（用本地最近 750ms 或服务端 tick `tapRate`）、摇一摇能量环、操作区。
-  - 冲线：自己 `finished=true` 时立即停发 taps/控制并展示 `#finish-overlay`（“冲线！第 X 名 · 00:24.18 · 等待收尾/等待其他选手”）；如果比赛尚未全局结束，保持遮罩/等待状态直到收到 finished state。
-  - 若自己未冲线但 `closing=true`：保持操作（还能在收尾窗口内冲线），把收尾倒计时/“最后机会”显示清楚。
-- 结果视图（关键 id）：`#view-result`、`#result-hero`（可加 `data-finished` 属性 true/false）、`#result-rank`、`#result-name`、`#result-distance`、`#result-dist-total`、`#result-finish-time`（新：冲线显示 `00:24.18`，未完赛显示 `未完赛`）、`#result-total`、`#result-rank-echo`、`#result-list`（每行显示名次、颜色、昵称、自己标记；成绩列冲线者显示时间、未完赛显示距离如 `176.4 m`）、`#result-next-num`、`#result-next-fill`、`#result-round`。
-  - 冲线者标题用“冲线！”+ 名次/奖牌；未完赛者标题用“第 X 名”+ 副标“未完赛 · 距离 xxx.x m”，不要伪造 200.0 完成距离。
-- 倒计时遮罩、GO、网络断线提示、重连自动 `player:join`、退出/顶号 4001 提示等保持现有逻辑。
-
-### 自测（提交前）
-- 用独立端口 `node server.js`，Chrome（playwright-core 已安装，路径 `C:\Program Files\Google\Chrome\Application\chrome.exe`）：
-  - 大屏：1920×1080 与 1280×720 无滚动条、无 console/page error；用 `ws` 机器人跑：快手速 + 慢/不操作玩家 → 验证首名冲线 `closing=true`、收尾窗口（`phaseEndsAt` 提前）、结果页冲线者时间与未完赛者距离；再跑无人冲线 → 全部未完赛按距离排名。截图保存到 `test-results/<你的子目录>/`，交付根目录保持整洁。
-  - 手机：390×844、360×640 加入→大厅→倒计时→比赛→结果；真实点击左右 tap pad 产生 `taps`、长按不持续产生 tap；点 `#btn-charge` 提升 shake；确认 `closing` 时 `#timer-cap` 文案切换、结果页冲线与未完赛两种展示。
-- 不要修改 `server.js`、`docs/**`、`tests/**`、`package.json`。若怀疑服务端有 bug，写入 `docs/agent-notes-<role>.md` 并在最终汇报里说明，由 Lead 修复。
-- 完成后用中文汇报：实现要点（特别是赛马动画/体育转播/手机操作）、自测结果与截图路径、已知问题或对服务端的疑问。
+### 大屏端自测建议
+- 真实 Chrome 1920×1080 与 1280×720，ws 模拟 8 名玩家（分别 mode=tap/shake，不同 events 频率），走完 lobby（确认模式标签/切换）→ countdown → racing（确认手速/摇速文案与 rate 数值）→ closing → finished（确认 `#rateChart` 非空、`data-series-count` 与 `#rateChartLegend` 数据一致、各玩家均值/峰值与 state 一致；无 console/page error、无滚动条/溢出、布局无重叠）。
+- 至少覆盖：混合模式（部分 tap、部分 shake）、全 tap、全 shake、全 0 数据/未完赛（可快速构造）。截图放 `test-results/screen-v012/`。

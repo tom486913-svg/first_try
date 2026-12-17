@@ -171,8 +171,8 @@
                 <li><b>30<small>S</small></b><span>最长用时</span></li>
               </ul>
               <div class="hero-tips">
-                <span><i class="tip-ico"></i>手机快速连点加速</span>
-                <span><i class="tip-ico shake"></i>摇一摇加成</span>
+                <span><i class="tip-ico"></i>连点加速 / 摇一摇加速 · 赛前二选一</span>
+                <span><i class="tip-ico shake"></i>两种方式满速难度已匹配 · 互不叠加</span>
                 <span><i class="tip-ico flag"></i>冲线看时间 · 未完赛看距离</span>
               </div>
             </div>
@@ -222,11 +222,11 @@
           <ol class="steps">
             <li>
               <span class="step-no">01</span>
-              <div class="step-txt"><strong>扫码入闸</strong><p>手机扫描二维码，输入昵称，锁定专属骑手服颜色与赛道</p></div>
+              <div class="step-txt"><strong>扫码入闸 · 选择加速方式</strong><p>手机扫码输入昵称，在赛前大厅二选一：连点加速（手速）或摇一摇加速（摇速），并锁定专属颜色与赛道</p></div>
             </li>
             <li>
               <span class="step-no">02</span>
-              <div class="step-txt"><strong>连点冲刺 · 摇一摇加成</strong><p>快速连点手机左右加速区提速，摇一摇能量可叠加；手速越快，赛马步频越猛</p></div>
+              <div class="step-txt"><strong>连点 / 摇一摇 二选一 · 配速已匹配</strong><p>连点满速 8 次/秒、摇一摇满速 6 次/秒，满速同为最高 30.6 km/h；开赛后模式锁定，不能叠加或混用</p></div>
             </li>
             <li>
               <span class="step-no">03</span>
@@ -247,7 +247,7 @@
             <div class="rule-tile"><b>5<small>s</small></b><span>收尾窗口</span></div>
             <div class="rule-tile"><b>8<small>×</small></b><span>同场竞技</span></div>
           </div>
-          <p class="rule-note">首名冲线即开启 5 秒收尾窗口：能冲线的按时间排名，跑不完的按距离排名。</p>
+          <p class="rule-note">连点与摇一摇二选一、互不叠加；首名冲线即开启 5 秒收尾窗口，能冲线的按时间排名，跑不完的按距离排名。</p>
         </div>
 
         <div class="panel host-card">
@@ -301,10 +301,29 @@
             </div>
           </header>
           <div class="results-body">
-            <div class="podium" id="podium">
-              <div class="podium-col" data-rank="2" id="podium2"></div>
-              <div class="podium-col" data-rank="1" id="podium1"></div>
-              <div class="podium-col" data-rank="3" id="podium3"></div>
+            <div class="results-left">
+              <div class="podium" id="podium">
+                <div class="podium-col" data-rank="2" id="podium2"></div>
+                <div class="podium-col" data-rank="1" id="podium1"></div>
+                <div class="podium-col" data-rank="3" id="podium3"></div>
+              </div>
+              <section class="telemetry-card" id="telemetryCard" aria-label="频率走势">
+                <div class="tele-head">
+                  <div class="tele-titles">
+                    <span class="tele-title">频率走势</span>
+                    <span class="tele-en">RATE TELEMETRY</span>
+                  </div>
+                  <span class="tele-note" id="rateChartNote">节奏强度 0–100% · 按各模式满速归一化 · 原始均值 / 峰值见领奖台、图例与成绩单</span>
+                </div>
+                <div class="chart-wrap" id="rateChartWrap">
+                  <canvas id="rateChart" width="1000" height="210" role="img" aria-label="全员频率走势对比图（节奏强度 0–100%）"></canvas>
+                  <div class="chart-empty" id="rateChartEmpty" hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V4M3 20h18M6 15l4-5 3 3 5-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    <span>暂无频率采样数据</span>
+                  </div>
+                </div>
+                <div class="chart-legend" id="rateChartLegend" aria-label="频率走势图例"></div>
+              </section>
             </div>
             <aside class="board" id="board">
               <div class="board-head">
@@ -335,10 +354,10 @@
         <div class="ticker-label"><i></i>LIVE</div>
         <div class="ticker-track" id="tickerTrack">
           <div class="ticker-group">
-            <span class="tk hot">SHAKE RUSH · 夜场赛马大奖赛</span><i>◆</i><span>200M TURF SPRINT</span><i>◆</i><span class="tk cyan">连点加速 · 摇一摇加成</span><i>◆</i><span>冲线看时间 · 未完赛看距离</span><i>◆</i><span class="tk hot" id="tickerRound">ROUND 01</span><i>◆</i><span>8 LANES · 8 HORSES · ONE CHAMPION</span><i>◆</i><span class="tk cyan">NIGHT RACING SERIES</span><i>◆</i>
+            <span class="tk hot">SHAKE RUSH · 夜场赛马大奖赛</span><i>◆</i><span>200M TURF SPRINT</span><i>◆</i><span class="tk cyan">连点 / 摇一摇 二选一 · 满速难度已匹配</span><i>◆</i><span>冲线看时间 · 未完赛看距离</span><i>◆</i><span class="tk hot" id="tickerRound">ROUND 01</span><i>◆</i><span>8 LANES · 8 HORSES · ONE CHAMPION</span><i>◆</i><span class="tk cyan">NIGHT RACING SERIES</span><i>◆</i>
           </div>
           <div class="ticker-group">
-            <span class="tk hot">SHAKE RUSH · 夜场赛马大奖赛</span><i>◆</i><span>200M TURF SPRINT</span><i>◆</i><span class="tk cyan">连点加速 · 摇一摇加成</span><i>◆</i><span>冲线看时间 · 未完赛看距离</span><i>◆</i><span class="tk hot" id="tickerRound2">ROUND 01</span><i>◆</i><span>8 LANES · 8 HORSES · ONE CHAMPION</span><i>◆</i><span class="tk cyan">NIGHT RACING SERIES</span><i>◆</i>
+            <span class="tk hot">SHAKE RUSH · 夜场赛马大奖赛</span><i>◆</i><span>200M TURF SPRINT</span><i>◆</i><span class="tk cyan">连点 / 摇一摇 二选一 · 满速难度已匹配</span><i>◆</i><span>冲线看时间 · 未完赛看距离</span><i>◆</i><span class="tk hot" id="tickerRound2">ROUND 01</span><i>◆</i><span>8 LANES · 8 HORSES · ONE CHAMPION</span><i>◆</i><span class="tk cyan">NIGHT RACING SERIES</span><i>◆</i>
           </div>
         </div>
       </footer>
@@ -364,6 +383,7 @@
   <script src="/js/screen-audio.js" defer></script>
   <script src="/js/screen-horse.js" defer></script>
   <script src="/js/screen-track.js" defer></script>
+  <script src="/js/screen-rate-chart.js" defer></script>
   <script src="/js/screen.js" defer></script>
 </body>
 </html>

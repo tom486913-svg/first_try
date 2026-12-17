@@ -1,6 +1,6 @@
-# Shake Rush Demo · 实时协议与状态机（v0.1.1 契约）
+# Shake Rush Demo · 实时协议与状态机（v0.1.2 契约）
 
-> 版本：v0.1.1（赛马 + 连点加速 + 摇一摇加成 + 混合冲线/距离结算）。所有端（大屏端、手机端、测试脚本）以本文件为准，服务端实现见 `server.js`。
+> 版本：v0.1.2（赛马 · 体育转播 · 连点 / 摇一摇二选一 · 结算走势图）。所有端（大屏端、手机端、测试脚本）以本文件为准，服务端实现见 `server.js`。
 
 ## 1. 连接与心跳
 
@@ -25,23 +25,31 @@
   "finishWindowMs": 5000,
   "resultMs": 10000,
   "maxSpeedMps": 8.5,
-  "tapRateCap": 8,
-  "tapWindowMs": 750,
-  "shakeBonusFactor": 0.55
+  "rateWindowMs": 750,
+  "modeFullRates": { "tap": 8, "shake": 6 }
 }
 ```
 
 - 8 条赛道（lane 0..7），玩家加入时占用编号最小的空 lane，颜色 = `laneColors[lane]`，颜色在轮次间保留。
-- 单房间 `MAIN`，最多 8 人；物理、冲线时间、名次全部由服务端权威计算。
-- **输入模型（v0.1.1，不再有长按加速）**：
-  - 手机以 20Hz 上报 `{type:"player:control", taps, shake}`。`taps` 是距上一包以来新增的连点次数（整数，服务端每包最多计入 12 次），`shake` 为 0..1 的摇一摇能量。
-  - 服务端维护最近 `tapWindowMs`（750ms）的点击数，换算手速 `raw = 窗口内点击总数 / 0.75`，有效手速 `tapRate = min(tapRateCap, raw)`（0..8 次/秒）。
-  - `tapPart = clamp(tapRate / tapRateCap, 0, 1)`；`shakePart = clamp(shake, 0, 1) * shakeBonusFactor`；目标速度 `target = clamp(1 - (1 - tapPart) * (1 - shakePart), 0, 1)`。
-  - 实际速度以 `accelRate = 3.6/s`、`decelRate = 2.0/s` 向目标平滑逼近。**按住不放不会持续提速**：只有真实连点才提高手速；停手后手速窗口滑出、速度回落。
-  - 服务端 `inputTimeoutMs = 350ms` 内没有收到新控制包，会自动清空该玩家的摇一摇能量与连点窗口（大屏/手机端把输入归零时也照常发 20Hz 空包）。
-  - 单次 `shake` 能量由手机端计算并衰减（参考：单次摇动 +0.34 左右，衰减约 2.3/s；持续快速摇动约 0.5–0.9）。
+- 单房间 `MAIN`，最多 8 人；物理、冲线时间、名次、频率统计全部由服务端权威计算。
 
-### 2.1 赛制与结算（混合制：冲线看时间，未完赛看距离）
+### 2.1 两种并列、可选的加速方式（v0.1.2，不可叠加、无长按）
+
+- 每位玩家有一个 `mode`：`"tap"`（连点加速）或 `"shake"`（摇一摇加速），**二选一**。
+  - 加入后默认 `tap`；在大厅（`phase=lobby`）可通过 `player:mode` 切换；一旦进入 `countdown`，`mode` 锁定，再切换会收到 `MODE_LOCKED` 错误。
+  - 大屏与手机都根据 `mode` 显示对应操作与统计口径，**不存在“摇一摇作为连点加成”或两种输入叠加**。
+- 手机以 20Hz 上报 `{"type":"player:control","events":n}`：`events` 是距上一包以来、当前模式新增的**有效输入事件数**（整数，服务端每包最多计入 12 次）。
+  - `tap` 模式：每次手指按下（`pointerdown`）或键盘 Space/J/F 单次按下计 1 次有效事件（tap）。长按不产生连续事件。
+  - `shake` 模式：手机端体感引擎每检测到一次有效摇动/加速度峰值计 1 次有效事件（约 3 次左右往返/秒可产生约 5–6 次峰值）。摇一摇过程中手机上**不显示频率数字或走势图**。
+  - 无体感/无权限/HTTP 的玩家应选择 `tap` 模式；v0.1.1 的 `shake` 能量字段、`taps` 字段和“手动蓄力”加成均已移除，不再发送。
+- 服务端维护每位玩家最近 `rateWindowMs`（750ms）内的事件队列：
+  - `raw = 窗口内事件总数 / 0.75`；`rate = min(fullRate(mode), raw)`；
+  - 满速频率 `fullRate` 来自 `config.modeFullRates`：`tap = 8` 次/秒、`shake = 6` 次/秒；
+  - 目标速度 `target = clamp(rate / fullRate(mode), 0, 1)`；实际速度以 `accelRate = 3.6/s`、`decelRate = 2.0/s` 向目标平滑逼近；
+  - 速度上限 `maxSpeedMps = 8.5`（显示约 30–31 km/h）。两种模式都按各自的满速阈值归一化到 0..1，满速时最高速度相同；配速按体感难度大致匹配（8 次/秒连点 ≈ 6 次/秒摇动峰值），数值可调整。
+  - 服务端 `inputTimeoutMs = 350ms` 内没有收到控制包，会清空该玩家的事件队列（速度自然回落）。
+
+### 2.2 赛制与结算（混合制：冲线看时间，未完赛看距离）
 
 - 赛道 200 米，最长 30 秒；倒计时 3 秒；结果展示 10 秒。
 - **首名冲线触发收尾窗口**：`closing` 由 `false` 变为 `true`，`phaseEndsAt` 更新为 `min(原 30 秒截止时间, 首名实际冲线时刻 + finishWindowMs)`（所有时间戳均为整数毫秒），服务端立刻广播一条新的 `state`（之后 tick 也携带 `closing` 和新的 `phaseEndsAt`/`remainingMs`）。冲线时刻按 tick 内插值计算；只有插值冲线时刻不晚于当前阶段截止时刻才计为冲线。
@@ -50,21 +58,28 @@
   2. 收尾窗口到期（首名冲线 + 5 秒，且不晚于开赛 + 30 秒）；
   3. 开赛满 30 秒仍无人冲线（或无人触发收尾窗口）。
 - **最终名次**：
-  - 冲线者（`finished=true`，拥有 `finishTimeMs`）排在前面，按冲线用时从短到长排名；同一 tick 内多人冲线时服务端按 tick 内插值出的实际冲线时刻排序，再按 lane。
-  - 未完赛者（`finished=false`，`finishTimeMs=null`）排在所有冲线者之后，按当前距离从大到小排序（距离相同按 lane）。服务端**不会**把未完赛者改写为 `finished=true`。
-  - 例：30 秒时 3 人冲线、5 人未完赛，则冲线者按各自 `finishTimeMs` 获第 1–3 名，另外 5 人按距离获第 4–8 名；结果页对前者显示“冲线 00:24.18”，对后者显示“未完赛 · 距离 176.4 m”。
-  - 若无人冲线：所有人按距离排名（`finished=false`，`finishTimeMs=null`）。
+  - 冲线者（`finished=true`，拥有 `finishTimeMs`）排在前面，按冲线用时从短到长排名；同一 tick 内多人冲线时按插值时刻排序，再按 lane。
+  - 未完赛者（`finished=false`，`finishTimeMs=null`）排在所有冲线者之后，按当前距离从大到小排序（距离相同按 lane）。
+  - 若无人冲线：所有人按距离排名。
+
+### 2.3 结算频率统计与走势图数据
+
+- 比赛期间服务端为尚未冲线的玩家按**每 1 秒**采样一次当前有效频率，写入 `rateHistory`（数组元素 `{t, rate}`，`t` 为开赛后的毫秒数，`rate` 为该模式口径的有效频率，次/秒）；
+- 玩家冲线时若距上次采样 ≥250ms，会补一条以冲线时刻为 `t` 的采样；比赛结束时（收尾窗口到期/30 秒）对未完赛者同样补一条末次采样。冲线后的时间不再采样（曲线在冲线点结束）。
+- `avgRate`：按采样时间间隔加权平均的频率（次/秒）；`peakRate`：采样中的最大频率（次/秒）。二者与 `rateHistory` 仅在 `phase=finished` 的 `state` 中有效，其余阶段为 `0` / 空数组。
+- 手机端结果页用自己的 `rateHistory` 绘制本模式走势图（tap：手速，摇一摇：摇速；坐标轴原始单位 次/秒，满速上限为 `modeFullRates[mode]`）；大屏结果页可把所有玩家的曲线按 `rate / fullRate(mode)` 归一化为节奏强度（0–100%）同图对比，并展示原始 `avgRate` / `peakRate`（次/秒）与模式标记。
+- 手机比赛过程中：`tap` 模式显示实时手速（频率）；`shake` 模式**不显示**频率数字/走势图（摇动时无法看屏幕），只展示非数值的摇动反馈；走势图只在比赛结束后的结果页显示。
 
 ## 3. 阶段（`state.phase`）与时间字段
 
 | phase | 含义 | `phaseEndsAt` | 进入条件 |
 |---|---|---|---|
-| `lobby` | 大厅，可加入/退出，可发起重连 | `null` | 初始 / `host:reset` / 结果展示结束自动回大厅 |
-| `countdown` | 3 秒倒计时，新玩家不可加入（已有玩家可断线重连） | 倒计时结束时间戳(ms) | `host:start` |
+| `lobby` | 大厅，可加入/退出、可选择/切换加速方式，可发起重连 | `null` | 初始 / `host:reset` / 结果展示结束自动回大厅 |
+| `countdown` | 3 秒倒计时，`mode` 锁定，新玩家不可加入（已有玩家可断线重连） | 倒计时结束时间戳(ms) | `host:start` |
 | `racing` | 比赛中，30Hz `tick`；首名冲线后 `closing=true`，`phaseEndsAt` 改为收尾窗口结束时间 | 当前有效的比赛结束时间戳(ms) | 倒计时结束 |
-| `finished` | 官方成绩展示，10 秒后自动回大厅；可重连已有玩家，不接受新玩家 | 自动回大厅时间戳(ms) | 满足结束条件 |
+| `finished` | 官方成绩 + 频率走势展示，10 秒后自动回大厅；可重连已有玩家，不接受新玩家 | 自动回大厅时间戳(ms) | 满足结束条件 |
 
-所有时间戳均为服务端 `Date.now()` 毫秒。`state` 与 `tick` 还携带 `elapsedMs`（`racing` 阶段为开赛以来经过的毫秒数，其余阶段为 0）与 `closing`（仅 `racing` 且首名已冲线后为 `true`，其余阶段为 `false`）。
+`elapsedMs`：`racing` 为开赛以来经过毫秒，其余阶段为 0。`closing`：仅 `racing` 且首名已冲线后为 `true`，其余阶段为 `false`。
 
 ## 4. 服务端 → 客户端 消息
 
@@ -73,42 +88,46 @@
 { "type": "welcome", "serverTime": 1760000000000, "config": { ... }, "state": { ... } }
 ```
 
-### 4.2 `state`（阶段变化、加入/退出/掉线/重连、首名冲线开启收尾窗口等事件时全量广播）
+### 4.2 `state`（阶段变化、加入/退出/掉线/重连、切换加速方式、首名冲线开启收尾窗口等事件时全量广播）
 ```json
 {
   "type": "state",
-  "serverTime": 1760000024000,
+  "serverTime": 1760000029000,
   "state": {
     "room": "MAIN",
-    "phase": "racing",
+    "phase": "finished",
     "round": 1,
-    "phaseEndsAt": 1760000028900,
-    "elapsedMs": 24100,
-    "closing": true,
+    "phaseEndsAt": 1760000039000,
+    "elapsedMs": 0,
+    "closing": false,
     "players": [
       {
         "id": "p1", "name": "疾风阿杰", "color": "#FF6A3D", "lane": 0,
         "connected": true, "distance": 200, "speed": 0,
-        "finished": true, "finishTimeMs": 24100, "rank": 1,
-        "tapRate": 0, "shake": 0
+        "mode": "tap", "rate": 0,
+        "finished": true, "finishTimeMs": 23940, "rank": 1,
+        "rateHistory": [{ "t": 1000, "rate": 7.6 }, { "t": 2000, "rate": 8 }, { "t": 23940, "rate": 8 }],
+        "avgRate": 7.9, "peakRate": 8
       },
       {
         "id": "p2", "name": "稳步流星", "color": "#2ED9FF", "lane": 1,
-        "connected": true, "distance": 164.3, "speed": 0.6,
-        "finished": false, "finishTimeMs": null, "rank": 2,
-        "tapRate": 6.2, "shake": 0.3
+        "connected": true, "distance": 164.3, "speed": 0,
+        "mode": "shake", "rate": 0,
+        "finished": false, "finishTimeMs": null, "rank": 4,
+        "rateHistory": [{ "t": 1000, "rate": 4.5 }, { "t": 2000, "rate": 5.2 }],
+        "avgRate": 4.8, "peakRate": 5.4
       }
     ]
   }
 }
 ```
 
-- `players` 按 `lane` 升序排列。
-- `finished`：**仅表示真正跨过终点线**。`finishTimeMs`：开赛至冲线的毫秒数（整数），未完赛为 `null`。
-- `rank`：`lobby`/`countdown` 为 0；`racing`/`finished` 为当前名次（冲线者按用时在前，未冲线者按距离在后；比赛结束后为最终名次）。
-- `tapRate`：当前有效手速（0..`tapRateCap`，次/秒，已封顶）；`lobby`/`countdown`/`finished` 以及已冲线玩家为 0。
-- `closing`：仅 `racing` 且首名冲线后为 `true`；此时 `phaseEndsAt - now` 为收尾窗口剩余时间。
-- `connected=false`：倒计时/比赛中掉线，进入 6 秒宽限期（同 `clientId` 可重连）；宽限后会从 `players` 移除。`finished` 阶段掉线玩家保留到回大厅。
+- `players` 按 `lane` 升序排列，始终包含 `id/name/color/lane/connected/distance/speed/mode/rate/finished/finishTimeMs/rank/rateHistory/avgRate/peakRate`。
+- `mode`：`tap` 或 `shake`；`rate`：当前模式有效频率（次/秒，封顶为该模式 fullRate）；`lobby`/`countdown`/`finished` 以及已冲线玩家为 0。
+- `rateHistory`、`avgRate`、`peakRate`：仅 `finished` 阶段带真实数据；其他阶段 `[]`、`0`、`0`。
+- `finished`：**仅表示真正跨过终点线**；`finishTimeMs`：开赛至冲线的毫秒数（整数），未完赛为 `null`。
+- `rank`：`lobby`/`countdown` 为 0；`racing`/`finished` 为当前/最终名次。
+- `connected=false`：倒计时/比赛中掉线，6 秒宽限内同 `clientId` 可重连恢复（含 mode、位置、已冲线成绩与历史采样）；宽限后移除。`finished` 阶段掉线玩家保留到回大厅。
 
 ### 4.3 `tick`（仅 `countdown` 与 `racing` 阶段，30Hz 广播）
 ```json
@@ -118,18 +137,18 @@
   "serverTime": 1760000024000,
   "phaseEndsAt": 1760000028900,
   "remainingMs": 4900,
-  "elapsedMs": 24100,
+  "elapsedMs": 24000,
   "closing": true,
   "players": [
-    { "id": "p1", "distance": 200, "speed": 0, "tapRate": 0, "shake": 0, "finished": true, "finishTimeMs": 24100, "rank": 1 },
-    { "id": "p2", "distance": 164.3, "speed": 0.6, "tapRate": 6.2, "shake": 0.3, "finished": false, "finishTimeMs": null, "rank": 2 }
+    { "id": "p1", "distance": 200, "speed": 0, "mode": "tap", "rate": 0, "finished": true, "finishTimeMs": 23940, "rank": 1 },
+    { "id": "p2", "distance": 164.3, "speed": 0.6, "mode": "shake", "rate": 4.4, "finished": false, "finishTimeMs": null, "rank": 2 }
   ]
 }
 ```
 
 - `remainingMs`：countdown 为距发令剩余毫秒；racing 为距当前 `phaseEndsAt` 剩余毫秒（首名冲线后即收尾窗口剩余）。
-- `players[].rank`：countdown 为 0；racing 从第一个 tick 起即为实时名次 1..N（冲线者保持最终名次在前，未完赛者按距离排序）。
-- 客户端应以 `serverTime` 判断新旧（丢弃旧包）；`closing` 变为 `true` 后应把界面切换为收尾/冲刺状态。
+- `players[].rank`：countdown 为 0；racing 从第一个 tick 起即为实时名次 1..N。
+- 客户端按 `serverTime` 丢弃旧包；`closing=true` 后切换为收尾/冲刺状态。
 
 ### 4.4 `player:joined`（`player:join` 成功时的直发回执）
 ```json
@@ -139,80 +158,48 @@
 ### 4.5 `pong` / `error`
 ```json
 { "type": "pong", "t": 1760000000000 }
-{ "type": "error", "code": "ROOM_LOCKED", "message": "比赛进行中，请等待下一轮开始" }
+{ "type": "error", "code": "MODE_LOCKED", "message": "比赛开始后不能切换加速方式" }
 ```
 
-`error.code` 枚举：
-- `ROOM_LOCKED`：新玩家在 countdown/racing 阶段尝试加入。
-- `RACE_FINISHED`：新玩家在 finished 阶段尝试加入（即将回大厅）。
-- `ROOM_FULL`：大厅已满 8 人。
-- `NAME_INVALID`：昵称为空或清洗控制字符/空白后为空（超长昵称会被服务端按 Unicode 码点截断到 `maxNameLength`，不报错）。
-- `HOST_ONLY`：非大屏身份发送主持人指令。
-- `CANNOT_START`：大厅无人时启动比赛。
-- `NOT_JOINED`：未加入就发送控制/退出。
-- `BAD_MESSAGE`：非法 JSON、非法结构、未知消息类型、角色冲突（大屏连接发 `player:join` / 玩家连接发 `screen:hello`）。
-- `RATE_LIMITED`：消息过快（控制包超速会被静默丢弃）。
-- `INTERNAL`：服务端异常。
-
-`error.message` 已为中文，可直接展示。
+`error.code` 枚举：`ROOM_LOCKED`、`RACE_FINISHED`、`ROOM_FULL`、`NAME_INVALID`（空或清洗后为空；超长按码点截断）、`HOST_ONLY`、`CANNOT_START`、`NOT_JOINED`、`MODE_LOCKED`（非 lobby 阶段切换加速方式）、`BAD_MESSAGE`（非法 JSON/结构、未知类型、无效 mode、角色冲突）、`RATE_LIMITED`、`INTERNAL`。`error.message` 为中文可直接展示。
 
 ## 5. 客户端 → 服务端 消息
 
 ### 5.1 大屏端
-- `{"type":"screen:hello"}`：连接后立即发送，声明大屏身份（重连后必须重发）。大屏与玩家身份互斥：已声明大屏的连接再发 `player:join` 会收到 `BAD_MESSAGE`；已加入玩家的连接发 `screen:hello` 同样报错。
-- `{"type":"host:start"}`：仅 `lobby` 且至少 1 名玩家时有效，进入 `countdown` 并 `round+1`。
-- `{"type":"host:reset"}`：任意阶段回到 `lobby`（清理断线玩家、清空距离/名次/冲线时间，保留在线玩家与赛道；取消收尾窗口与自动重置）。
+- `{"type":"screen:hello"}`：声明大屏身份（重连后重发）；大屏与玩家身份互斥。
+- `{"type":"host:start"}`：仅 `lobby` 且至少 1 人时有效，进入 `countdown` 并 `round+1`。
+- `{"type":"host:reset"}`：任意阶段回 `lobby`（清理断线玩家，清空比赛/频率数据，保留在线玩家、赛道与各自 mode；取消收尾窗口与自动重置）。
 - `{"type":"ping","t":...}`。
 
 ### 5.2 手机控制器
-- 连接后等待 `welcome`；依据 `state.phase` 及本地存储的加入状态展示加入/等待/大厅/比赛/结果/重连视图。
-- 加入：`{"type":"player:join","name":"疾风阿杰","clientId":"<8~64位字母数字下划线连字符>"}`。
-  - `clientId` 首次生成并持久化在 `localStorage`（HTTP 局域网下 `crypto.randomUUID` 可能不可用，使用 `crypto.getRandomValues` 或 `Math.random` 兜底）。
-  - 大厅新 `clientId` 占最小空 lane；已有 `clientId` 视为重连，恢复原玩家/赛道/比赛进度（含已冲线状态与成绩）。
-- 控制：`{"type":"player:control","taps":0,"shake":0.0}`，**仅在 `joined && phase==='racing'` 时以 20Hz 发送**（空闲/已冲线也发空包，保持输入新鲜度；已冲线或非 racing 时服务端忽略）。
-  - `taps`：距上一控制包以来的**新增连点次数**（0..12 的整数；单包上限 12）。点击/按下即计数；**长按不计连续点击**（按住期间没有新的 pointerdown，就不会再产生 tap）。
-  - `shake`：0..1 的摇一摇能量。摇一摇功能保留，与连点按协议 §2 的公式叠加；无体感时手机端可提供“手动蓄力”按钮（每次点击增加能量）作为降级。
-  - 已冲线（`finished=true`）后服务端忽略该玩家控制包，控制频率归零。
-- 退出：`{"type":"player:leave"}`（大厅/比赛立即移除；结果阶段仅标记离线）。
-- 心跳：`{"type":"ping","t":...}`。
+- 加入：`{"type":"player:join","name":"疾风阿杰","clientId":"<8~64位字母数字下划线连字符>"}`（默认 `mode="tap"`）。
+- 选择加速方式：`{"type":"player:mode","mode":"tap"|"shake"}`，仅 `lobby` 阶段有效；成功时服务端广播新的 `state`；非 lobby 返回 `MODE_LOCKED`；无效 mode 返回 `BAD_MESSAGE`。
+  - 手机端切换为 `shake` 前应确保体感可用（安全上下文 + 权限允许）；不可用时应禁用/提示并保持在 `tap`，避免比赛中无法操作。
+- 控制：`{"type":"player:control","events":0}`，仅 `joined && phase==='racing' && !自己已冲线 && 已连接 && 可见 && 有焦点` 时以 20Hz 发送；`events` 为距上一包新增的有效事件数（0..12 整数；空闲发 0）。离开 racing、冲线、blur、`visibilitychange(hidden)`、断线、退出时停发并清零未发送事件。
+  - `tap` 模式：`pointerdown` 一次计 1 个事件（左/右点击区或 Space/J/F 单次按下）；长按不额外产生事件。
+  - `shake` 模式：`devicemotion` 检测到一次有效摇动峰值计 1 个事件（引擎 `onShake` 回调；权限失败/无事件时不可进入 shake 模式或提示切换 tap）。
+- 退出：`{"type":"player:leave"}`；心跳：`{"type":"ping","t":...}`。
 
 ## 6. 行为细节与边界
 
-- 断线：大厅立即移除；countdown/racing 保留 6 秒（`connected=false`，速度归零、输入清空），同 `clientId` 重连恢复；超时移除。仅剩在线玩家均已冲线时立即结束比赛，离线/未完赛者按距离补名次。finished 阶段保留到自动回大厅（或 `host:reset`），允许原玩家重连，不允许新玩家加入。
-- 倒计时结束若已无在线玩家，直接回 `lobby`。比赛中若玩家全部离开（被移除），自动回 `lobby`。
-- 收尾窗口示例：开赛 24.10s 时 A 冲线 → `closing=true`、`phaseEndsAt = min(开赛+30s, 开赛+24.10s+5s) = 开赛+29.10s`；期间 B/C 继续跑，B 在 27.2s 冲线则按时间排第 2；到 29.10s 窗口到期，C（未冲线）按距离排在冲线者之后；若 A、B 都冲线且无其他在线未冲线者，则 B 冲线时立即结束。
+- 断线：大厅立即移除；countdown/racing 保留 6 秒（`connected=false`，速度归零、输入清空），同 `clientId` 重连恢复 mode、身份、位置、已冲线成绩与历史采样；超时移除。仅剩在线玩家均已冲线时立即结束，离线/未完赛者按距离补名次。finished 阶段保留到自动回大厅，允许原玩家重连，不允许新玩家加入。
+- 倒计时结束若已无在线玩家，直接回 `lobby`；比赛中玩家全部离开（被移除），自动回 `lobby`。
+- 收尾窗口示例：开赛 24.10s 时 A 冲线 → `closing=true`、`phaseEndsAt = min(开赛+30s, 开赛+24.10s+5s) = 开赛+29.10s`；期间 B 在 27.2s 冲线（排第 2，有成绩）；窗口到期后未冲线者 C/D 按距离排第 3/4 名并标“未完赛”。若所有在线玩家都在窗口内冲线，则最后一人冲线时立即结束。
 - 玩家重名允许；服务端清洗控制字符并按 Unicode 码点截断到 12 字符。没有“暂停”阶段。
-- 结果阶段 `phaseEndsAt - now` 为自动回大厅剩余时间（10 秒）；期间大屏 `host:reset` 提前回大厅，然后再 `host:start` 开下一轮。
 
 ## 7. HTTP 接口
 
 - `GET /` 或 `GET /screen`：大屏页面。`GET /play`：手机控制器页面。
-- `GET /api/join-info`：
-```json
-{
-  "room": "MAIN",
-  "joinUrl": "https://192.168.1.13:8443/play",
-  "joinUrlHttps": "https://192.168.1.13:8443/play",
-  "joinUrlHttp": "http://192.168.1.13:8080/play",
-  "qrDataUrl": "data:image/png;base64,...",
-  "httpsEnabled": true,
-  "secureJoin": true,
-  "preferredHost": "192.168.1.13",
-  "httpPort": 8080,
-  "httpsPort": 8443,
-  "lanAddresses": ["192.168.1.13"]
-}
-```
-  - 大屏端必须使用 `joinInfo.joinUrl` 与 `joinInfo.qrDataUrl` 展示二维码（不要用 `location.origin` 自己拼）；`qrDataUrl` 可能为 `null`，需降级显示链接。
+- `GET /api/join-info`：`{room, joinUrl, joinUrlHttps, joinUrlHttp, qrDataUrl, httpsEnabled, secureJoin, preferredHost, httpPort, httpsPort, lanAddresses}`（同 v0.1.1；大屏必须使用 `joinInfo.joinUrl` 与 `joinInfo.qrDataUrl` 展示二维码）。
 - `GET /api/health`：`{ok, phase, round, phaseEndsAt, players, connectedPlayers, httpsEnabled, joinUrl, now, uptimeSec}`。
 - 静态资源：`public/` 下文件按原路径访问（`/css/*`、`/js/*`、`/assets/*` 等）。
 
-## 8. 客户端实现约定
+## 8. 客户端实现约定（v0.1.2）
 
-- 网络层：断线后 0.5s 起步、上限 4s 的指数退避 + 随机抖动自动重连；大屏端重发 `screen:hello`；手机端有 `clientId` 时自动 `player:join`。
-- 手机端本地保存 `shakeRush.name`、`shakeRush.clientId`、`shakeRush.playerId`；刷新/断线按协议恢复。
-- 手机端控制：仅在 `joined && phase==='racing' && !finished && connected && 页面可见 && 窗口有焦点` 时运行 20Hz 定时器；离开 racing、个人冲线、blur、visibilitychange(hidden)、断线、退出时停止并清零输入/能量（服务端 350ms 超时兜底）。
-- 手机端不得实现“长按持续加速”：点击才产生 tap；长按期间不增加 taps。
-- 手机端/大屏端都必须在阶段或 `closing` 变化时正确更新：首名冲线后显示收尾窗口倒计时；完赛结果按 `finishTimeMs` 显示冲线时间，未完赛按 `distance` 显示距离。
+- 两种模式**互斥且并列**：手机 UI 在赛前大厅提供“连点加速 / 摇一摇加速”模式切换；开赛后展示当前模式专属操作界面，不能再切换或混用。
+  - `tap`：左右两个大点击区 `#tap-left`、`#tap-right`（每次 `pointerdown` 计 1 次），比赛 HUD 显示当前手速（次/秒）；无摇一摇能量/手动蓄力按钮。
+  - `shake`：显示摇一摇操作区（非数值反馈/提示）；需先开启体感；比赛中不显示频率数字或走势图；无连点区。
+- 结果页：两种模式都展示本模式频率走势图（canvas/svg）：x 轴为比赛时间（0..30s，曲线止于冲线时刻或比赛结束），y 轴为频率（次/秒，上限 `modeFullRates[mode]`）；同时展示 `avgRate`（均值）与 `peakRate`（峰值）。
+- 大屏：大厅/赛道信息条/榜单/结果页显示每位玩家 mode 标识（连点/摇一摇）；比赛中的速率按模式口径显示（手速/摇速 次/秒）；结果页展示频率走势对比图（按各模式 fullRate 归一化为节奏强度 0–100% 或分别展示）与各玩家的原始均值/峰值频率。
 - 所有渲染使用安全 DOM API（`textContent`），禁止把玩家昵称拼进 `innerHTML`。
-- 版本：v0.1.1 · 协议契约文件；历史 v0.0.0 契约可通过 Git 标签 `v0.0.0` 查看。
+- 版本：v0.1.2 契约；v0.1.1 契约可通过 Git 标签 `v0.1.1` 查看。

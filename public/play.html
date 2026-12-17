@@ -10,7 +10,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Shake Rush 夜场赛马">
-  <meta name="description" content="Shake Rush 夜场赛马 · 手机控制器：左右连点加速，摇一摇加成，为你的赛马在 200 米草地赛道冲刺！">
+  <meta name="description" content="Shake Rush 夜场赛马 · 手机控制器：连点加速或摇一摇加速二选一，为你的赛马在 200 米草地赛道冲刺！">
   <title>Shake Rush · 夜场赛马｜手机控制器</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230A2A21'/%3E%3Cpath d='M15 10h9v21a8 8 0 0 0 16 0V10h9v21a17 17 0 0 1-34 0V10Z' fill='%23F6C453'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/css/play.css">
@@ -71,7 +71,7 @@
             <span class="join-title-en" aria-hidden="true">SHAKE RUSH</span>
             <h1 class="join-title">摇摇狂奔</h1>
           </div>
-          <p class="join-tagline">左右手连点加速 <span class="tag-dot">·</span> 200 米夜场草地赛 <span class="tag-dot">·</span> 冲线看时间</p>
+          <p class="join-tagline">连点 / 摇一摇 二选一 <span class="tag-dot">·</span> 200 米夜场草地赛 <span class="tag-dot">·</span> 冲线看时间</p>
           <div class="hero-track" aria-hidden="true">
             <i class="hero-runner hr-1"></i>
             <i class="hero-runner hr-2"></i>
@@ -109,7 +109,7 @@
 
         <div class="insecure-note" data-insecure hidden>
           <span class="insecure-icon" aria-hidden="true">!</span>
-          <span>当前连接不支持体感：连点加速照常可用，摇一摇加成可用「手动蓄力」代替。想摇一摇请改用 HTTPS 地址扫码</span>
+          <span>当前连接不支持体感：只能选择连点加速；想用摇一摇请改用 HTTPS 地址扫码</span>
         </div>
 
         <ul class="join-tips" aria-label="玩法提示">
@@ -120,8 +120,8 @@
           </li>
           <li class="join-tip">
             <span class="join-tip-k" aria-hidden="true">SHAKE</span>
-            <strong>摇一摇加成</strong>
-            <span>快速摇动手机蓄能，能量越高加成越多</span>
+            <strong>摇一摇加速</strong>
+            <span>握紧手机快速左右摇动，与连点二选一（需体感可用）</span>
           </li>
           <li class="join-tip">
             <span class="join-tip-k" aria-hidden="true">200M</span>
@@ -156,7 +156,7 @@
           <h2>下一轮开闸前，先熟悉玩法</h2>
           <ul class="wait-tips">
             <li><b>连点加速</b><span>左右加速区交替快速点按，手速越快冲得越快</span></li>
-            <li><b>摇一摇</b><span>快速摇动手机获得加成，没有体感可用手动蓄力</span></li>
+            <li><b>摇一摇加速</b><span>握紧手机快速摇动，与连点二选一（需体感可用）</span></li>
             <li><b>冲线规则</b><span>首名冲线后 5 秒收尾：冲线看时间，未完赛看距离</span></li>
           </ul>
         </div>
@@ -172,6 +172,7 @@
             <div class="lobby-me-info">
               <div class="lobby-tags">
                 <span class="tag tag-lane" id="lobby-lane">#1 赛道</span>
+                <span class="tag tag-mode" id="lobby-mode-tag">连点加速</span>
                 <span class="tag tag-joined"><i class="pulse-dot" aria-hidden="true"></i>已加入</span>
               </div>
               <div class="lobby-name" id="lobby-name">—</div>
@@ -183,8 +184,36 @@
             </span>
             <span>已就位，等待主持人开闸起跑</span>
           </div>
-          <p class="lobby-sub">看向大屏 · 主持人发令后即可开跑 · 本轮最多 8 位骑手同场</p>
         </div>
+
+        <section class="mode-panel" aria-labelledby="mode-panel-title">
+          <div class="mode-head">
+            <h2 class="panel-title" id="mode-panel-title">
+              <span class="panel-title-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M4 8h16M4 16h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="9" cy="8" r="2.6" fill="currentColor"/><circle cx="15" cy="16" r="2.6" fill="currentColor"/></svg>
+              </span>选择加速方式 <small class="panel-title-tag">二选一</small>
+            </h2>
+            <span class="mode-locked" aria-hidden="true">开赛后锁定</span>
+          </div>
+          <div class="mode-switch" id="mode-switch" role="group" aria-label="加速方式二选一">
+            <button class="mode-btn" id="mode-tap" type="button" aria-pressed="true">
+              <span class="mode-btn-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M13.2 2 4.5 13.6h5.9L9 22l9.6-12.4h-6.2L13.2 2Z" fill="currentColor"/></svg>
+              </span>
+              <span class="mode-btn-text"><strong>连点加速</strong><small>左右交替 · 快速点按</small></span>
+              <span class="mode-btn-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </button>
+            <button class="mode-btn" id="mode-shake" type="button" aria-pressed="false">
+              <span class="mode-btn-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><rect x="8.5" y="6" width="7" height="12" rx="1.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 9c-1 2-1 4.5 0 6.5M2.6 7c-1.6 3-1.6 7 0 10M19 9c1 2 1 4.5 0 6.5M21.4 7c1.6 3 1.6 7 0 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              </span>
+              <span class="mode-btn-text"><strong>摇一摇加速</strong><small>握紧手机 · 快速摇动</small></span>
+              <span class="mode-btn-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </button>
+          </div>
+          <p class="mode-note" id="mode-note">两种方式二选一，满速难度已匹配，开赛后不可切换</p>
+          <p class="mode-hint" id="mode-hint" hidden></p>
+        </section>
 
         <section class="sense-panel" id="sense-panel" data-status="idle">
           <div class="sense-head">
@@ -192,25 +221,19 @@
               <h2 class="panel-title">
                 <span class="panel-title-icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24"><path d="M3 12h2l2-5 3 11 3-15 3 13 2-4h3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </span>体感摇一摇 <small class="panel-title-tag">可选加成</small>
+                </span>体感检测 <small class="panel-title-tag">摇一摇模式</small>
               </h2>
               <p class="sense-status" id="lobby-sense-status">正在检测体感…</p>
             </div>
             <button class="btn-sense" id="lobby-sense-btn" type="button" hidden>开启体感</button>
           </div>
           <div class="sense-body">
-            <div class="energy-ring energy-ring-lg" id="lobby-ring" role="img" aria-label="摇一摇能量">
-              <div class="energy-ring-inner"><span id="lobby-energy-num">0</span><small>%</small></div>
-            </div>
-            <div class="sense-side">
-              <p class="sense-tip" id="lobby-sense-tip">摇一摇手机，能量越高开跑后加成越多。现在就可以试一下！</p>
-              <button class="btn-tap-test" id="lobby-tap-btn" type="button"><span class="btn-tap-plus" aria-hidden="true">+</span>点按蓄力测试</button>
-            </div>
-            <div class="fx-layer" id="lobby-fx" aria-hidden="true"></div>
+            <span class="sense-signal" id="lobby-sense-signal" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+            <p class="sense-tip" id="lobby-sense-tip">选择「摇一摇加速」需要体感授权；连点加速无需体感。</p>
           </div>
           <div class="insecure-note insecure-note-compact" data-insecure hidden>
             <span class="insecure-icon" aria-hidden="true">!</span>
-            <span>当前连接不支持体感：连点加速照常使用，可用「手动蓄力」或「点按蓄力测试」代替摇一摇</span>
+            <span>当前连接不支持体感：摇一摇不可用，请使用连点加速；想用摇一摇请改用 HTTPS 地址扫码</span>
           </div>
         </section>
 
@@ -226,7 +249,7 @@
           <h2 class="panel-title">玩法提示</h2>
           <ul class="lobby-tip-grid">
             <li><span class="lt-k">TAP</span><strong>连点加速</strong><span>左右交替快速点按</span></li>
-            <li><span class="lt-k">SHAKE</span><strong>摇一摇</strong><span>能量越高加成越多</span></li>
+            <li><span class="lt-k">SHAKE</span><strong>摇一摇</strong><span>握紧手机快速摇动</span></li>
             <li><span class="lt-k">200M</span><strong>冲线规则</strong><span>冲线看时间·未完赛看距离</span></li>
           </ul>
         </section>
@@ -240,11 +263,14 @@
       </section>
 
       <!-- 比赛控制界面（倒计时 / 比赛中） -->
-      <section class="view view-race" id="view-race" hidden>
+      <section class="view view-race" id="view-race" data-mode="tap" hidden>
         <div class="race-top">
           <div class="race-id">
             <span class="race-chip" id="race-chip"><i class="race-chip-dot" aria-hidden="true"></i><span id="race-name">—</span></span>
-            <span class="race-round" id="race-round">第 1 轮</span>
+            <span class="race-id-right">
+              <span class="race-mode" id="race-mode">连点</span>
+              <span class="race-round" id="race-round">第 1 轮</span>
+            </span>
           </div>
           <div class="scorebug">
             <div class="rank-block">
@@ -284,63 +310,70 @@
             <div class="tap-line"><span class="tap-rate" id="race-tap-rate">0.0 次/秒</span></div>
             <div class="speed-bar tap-bar" aria-hidden="true"><div class="tap-fill" id="tap-fill"></div><div class="speed-marks"><i></i><i></i><i></i><i></i></div></div>
           </div>
-        </div>
-
-        <div class="energy-strip" id="energy-strip" data-sensor="idle">
-          <div class="energy-ring energy-ring-md" id="race-ring" role="img" aria-label="摇一摇能量">
-            <div class="energy-ring-inner"><span id="race-energy-num">0</span><small>%</small></div>
+          <div class="stat-card pulse-card" id="pulse-card" hidden>
+            <div class="energy-ring pulse-ring" id="race-ring" role="img" aria-label="摇一摇体感状态">
+              <div class="energy-ring-inner"><span id="race-energy-num"></span></div>
+            </div>
+            <div class="energy-meta">
+              <span class="energy-title">摇一摇加速</span>
+              <span class="energy-hint" id="race-energy-hint">每次摇动，赛马冲刺</span>
+            </div>
           </div>
-          <div class="energy-meta">
-            <span class="energy-title">摇一摇加成</span>
-            <span class="energy-hint" id="race-energy-hint">无体感时点右侧按钮蓄力</span>
-          </div>
-          <button class="btn-charge" id="btn-charge" type="button" draggable="false" aria-label="手动蓄力，点击增加摇一摇能量">
-            <span class="btn-charge-plus" aria-hidden="true">+</span>
-            <span class="btn-charge-text">手动蓄力</span>
-          </button>
-        </div>
-
-        <div class="insecure-note insecure-note-race" data-insecure hidden>
-          <span class="insecure-icon" aria-hidden="true">!</span>
-          <span>当前为 HTTP 连接：不影响连点加速；无体感时点「手动蓄力」获得摇一摇加成</span>
         </div>
 
         <div class="control-zone" id="control-zone">
-          <button class="tap-pad tap-left" id="tap-left" type="button" draggable="false" aria-label="左侧连点加速区，每点一次加速一次">
-            <span class="tap-pad-glow" aria-hidden="true"></span>
-            <span class="tap-pad-stripes" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="tap-pad-inner">
-              <span class="tap-pad-kicker" aria-hidden="true">TAP · LEFT</span>
-              <span class="tap-pad-side" aria-hidden="true">左</span>
-              <span class="tap-pad-label">连点加速</span>
-              <span class="tap-pad-tip" aria-hidden="true">每次点按 +1</span>
-            </span>
-            <span class="tap-pad-ripples" id="tap-left-ripples" aria-hidden="true"></span>
-          </button>
-          <button class="tap-pad tap-right" id="tap-right" type="button" draggable="false" aria-label="右侧连点加速区，每点一次加速一次">
-            <span class="tap-pad-glow" aria-hidden="true"></span>
-            <span class="tap-pad-stripes" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="tap-pad-inner">
-              <span class="tap-pad-kicker" aria-hidden="true">TAP · RIGHT</span>
-              <span class="tap-pad-side" aria-hidden="true">右</span>
-              <span class="tap-pad-label">连点加速</span>
-              <span class="tap-pad-tip" aria-hidden="true">每次点按 +1</span>
-            </span>
-            <span class="tap-pad-ripples" id="tap-right-ripples" aria-hidden="true"></span>
-          </button>
+          <div class="tap-zone" id="tap-zone">
+            <button class="tap-pad tap-left" id="tap-left" type="button" draggable="false" aria-label="左侧连点加速区，每点一次加速一次">
+              <span class="tap-pad-glow" aria-hidden="true"></span>
+              <span class="tap-pad-stripes" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="tap-pad-inner">
+                <span class="tap-pad-kicker" aria-hidden="true">TAP · LEFT</span>
+                <span class="tap-pad-side" aria-hidden="true">左</span>
+                <span class="tap-pad-label">连点加速</span>
+                <span class="tap-pad-tip" aria-hidden="true">每次点按 +1</span>
+              </span>
+              <span class="tap-pad-ripples" id="tap-left-ripples" aria-hidden="true"></span>
+            </button>
+            <button class="tap-pad tap-right" id="tap-right" type="button" draggable="false" aria-label="右侧连点加速区，每点一次加速一次">
+              <span class="tap-pad-glow" aria-hidden="true"></span>
+              <span class="tap-pad-stripes" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="tap-pad-inner">
+                <span class="tap-pad-kicker" aria-hidden="true">TAP · RIGHT</span>
+                <span class="tap-pad-side" aria-hidden="true">右</span>
+                <span class="tap-pad-label">连点加速</span>
+                <span class="tap-pad-tip" aria-hidden="true">每次点按 +1</span>
+              </span>
+              <span class="tap-pad-ripples" id="tap-right-ripples" aria-hidden="true"></span>
+            </button>
+          </div>
+          <div class="shake-zone" id="shake-zone" role="group" aria-label="摇一摇加速区" hidden>
+            <span class="shake-glow" aria-hidden="true"></span>
+            <span class="shake-rings" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="shake-stripes" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <div class="shake-inner">
+              <span class="shake-kicker" aria-hidden="true">SHAKE TO SPRINT</span>
+              <span class="shake-phone" id="shake-phone" aria-hidden="true">
+                <svg viewBox="0 0 64 64"><rect x="24" y="12" width="16" height="40" rx="4" fill="none" stroke="currentColor" stroke-width="3.2"/><circle cx="32" cy="45.5" r="2" fill="currentColor"/><path d="M16 22c-3 6-3 14 0 20M10 16c-5 9-5 23 0 32M48 22c3 6 3 14 0 20M54 16c5 9 5 23 0 32" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg>
+              </span>
+              <div class="shake-title">握紧手机，快速左右摇动！</div>
+              <p class="shake-sub" id="shake-sub">每一次有效摇动，赛马都会向前冲刺</p>
+              <button class="btn-race-sense" id="race-sense-btn" type="button" hidden>开启体感继续</button>
+            </div>
+            <span class="shake-ripples" id="shake-ripples" aria-hidden="true"></span>
+          </div>
           <div class="closing-banner" id="closing-banner" hidden role="status" aria-live="polite">
             <span class="closing-flag" aria-hidden="true"></span>
             <span class="closing-txt">首名已冲线 · 最后机会</span>
             <span class="closing-time"><strong id="closing-left">5.0</strong> 秒</span>
           </div>
         </div>
-        <p class="race-foot-hint" id="race-foot-hint">左右交替连点加速 · 摇一摇加成更快</p>
+        <p class="race-foot-hint" id="race-foot-hint">左右交替连点加速 · 每次点按加速一次</p>
 
         <div class="countdown-overlay" id="countdown-overlay" hidden>
           <div class="countdown-kicker">STARTING GATE</div>
           <div class="countdown-badge" id="countdown-badge"><span class="countdown-num" id="countdown-num">3</span></div>
           <div class="countdown-title">准备起跑</div>
-          <p class="countdown-sub">倒计时结束，立刻交替连点左右加速区！</p>
+          <p class="countdown-sub" id="countdown-sub">倒计时结束，用你选择的加速方式冲刺！</p>
         </div>
         <div class="go-flash" id="go-flash" hidden aria-hidden="true"><span class="go-flash-text" id="go-flash-text">GO!</span></div>
         <div class="finish-overlay" id="finish-overlay" hidden>
@@ -359,40 +392,63 @@
 
       <!-- 完赛结果 -->
       <section class="view view-result" id="view-result" hidden>
-        <div class="result-hero" id="result-hero" data-tier="none" data-finished="false">
-          <div class="result-hero-bg" aria-hidden="true"></div>
-          <div class="result-topline"><span class="result-kicker" id="result-kicker">FINISH!</span><span class="result-round" id="result-round">第 1 轮</span></div>
-          <div class="result-headline">
-            <h1 class="result-title" id="result-title">冲线！</h1>
-            <span class="result-medal" id="result-medal" hidden>冠军</span>
+        <div class="result-scroll" id="result-scroll">
+          <div class="result-hero" id="result-hero" data-tier="none" data-finished="false">
+            <div class="result-hero-bg" aria-hidden="true"></div>
+            <div class="result-topline">
+              <span class="result-kicker" id="result-kicker">FINISH!</span>
+              <span class="result-tags"><span class="result-mode" id="result-mode">连点模式</span><span class="result-round" id="result-round">第 1 轮</span></span>
+            </div>
+            <div class="result-headline">
+              <h1 class="result-title" id="result-title">冲线！</h1>
+              <span class="result-medal" id="result-medal" hidden>冠军</span>
+            </div>
+            <div class="result-rankline" id="result-rankline"><span class="result-rank-word">第</span><span class="result-rank-num" id="result-rank">1</span><span class="result-rank-word">名</span></div>
+            <div class="result-who"><i class="result-dot" id="result-dot" aria-hidden="true"></i><span class="result-name" id="result-name">—</span></div>
+            <p class="result-sub" id="result-sub">冲线用时 00:00.00</p>
           </div>
-          <div class="result-rankline" id="result-rankline"><span class="result-rank-word">第</span><span class="result-rank-num" id="result-rank">1</span><span class="result-rank-word">名</span></div>
-          <div class="result-who"><i class="result-dot" id="result-dot" aria-hidden="true"></i><span class="result-name" id="result-name">—</span></div>
-          <p class="result-sub" id="result-sub">冲线用时 00:00.00</p>
+
+          <div class="result-stats">
+            <div class="result-stat result-stat-time" id="result-finish-card">
+              <span class="rs-cap">冲线成绩</span>
+              <span class="rs-val rs-val-time"><strong id="result-finish-time">00:00.00</strong></span>
+            </div>
+            <div class="result-stat">
+              <span class="rs-cap">完成距离</span>
+              <span class="rs-val"><strong id="result-distance">0.0</strong><small> / <span id="result-dist-total">200</span> 米</small></span>
+            </div>
+            <div class="result-stat">
+              <span class="rs-cap">最终名次</span>
+              <span class="rs-val"><strong id="result-rank-echo">1</strong><small> / 共 <span id="result-total">1</span> 人</small></span>
+            </div>
+          </div>
+
+          <div class="rate-card" id="rate-card">
+            <div class="rate-head">
+              <div class="rate-title-wrap">
+                <h2 class="rate-title" id="rate-chart-title">手速走势</h2>
+                <span class="rate-sub" aria-hidden="true">RATE TELEMETRY</span>
+              </div>
+              <span class="rate-mode" id="rate-mode">连点模式</span>
+            </div>
+            <div class="rate-stats">
+              <div class="rate-stat"><span class="rate-stat-cap">均值</span><strong id="rate-avg">0.0 次/秒</strong></div>
+              <div class="rate-stat"><span class="rate-stat-cap">峰值</span><strong id="rate-peak">0.0 次/秒</strong></div>
+              <div class="rate-legend" aria-hidden="true"><i class="lg-line"></i>本局走势 <i class="lg-dash"></i>均值</div>
+            </div>
+            <div class="rate-canvas-wrap" id="rate-canvas-wrap">
+              <canvas id="rate-chart" width="320" height="112" role="img" aria-label="频率走势图" data-point-count="0" data-mode="tap"></canvas>
+            </div>
+          </div>
+
+          <div class="result-board">
+            <div class="result-board-head"><h2>官方成绩 <span class="result-board-cn" aria-hidden="true">OFFICIAL RESULTS</span></h2><span class="result-board-sub" aria-hidden="true">TURF 200M</span></div>
+            <div class="result-cols" aria-hidden="true"><span>名次</span><span>骑手</span><span>成绩</span></div>
+            <ol class="result-list" id="result-list"></ol>
+          </div>
         </div>
 
-        <div class="result-stats">
-          <div class="result-stat result-stat-time" id="result-finish-card">
-            <span class="rs-cap">冲线成绩</span>
-            <span class="rs-val rs-val-time"><strong id="result-finish-time">00:00.00</strong></span>
-          </div>
-          <div class="result-stat">
-            <span class="rs-cap">完成距离</span>
-            <span class="rs-val"><strong id="result-distance">0.0</strong><small> / <span id="result-dist-total">200</span> 米</small></span>
-          </div>
-          <div class="result-stat">
-            <span class="rs-cap">最终名次</span>
-            <span class="rs-val"><strong id="result-rank-echo">1</strong><small> / 共 <span id="result-total">1</span> 人</small></span>
-          </div>
-        </div>
-
-        <div class="result-board">
-          <div class="result-board-head"><h2>官方成绩 <span class="result-board-cn" aria-hidden="true">OFFICIAL RESULTS</span></h2><span class="result-board-sub" aria-hidden="true">TURF 200M</span></div>
-          <div class="result-cols" aria-hidden="true"><span>名次</span><span>骑手</span><span>成绩</span></div>
-          <ol class="result-list" id="result-list"></ol>
-        </div>
-
-        <div class="result-next">
+        <div class="result-next" id="result-next">
           <div class="result-next-row"><span class="result-next-cap">下一轮即将开始</span><span class="result-next-txt"><strong id="result-next-num">10.0</strong> 秒后回到大厅</span></div>
           <div class="result-next-bar" aria-hidden="true"><div class="result-next-fill" id="result-next-fill"></div></div>
           <p class="result-next-hint">无需重新扫码，回到大厅后保持已加入状态</p>

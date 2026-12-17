@@ -1,11 +1,12 @@
-# Shake Rush · 摇摇狂奔 — 集成 QA 自动化验收报告（v0.1.1）
+# Shake Rush · 摇摇狂奔 — 集成 QA 自动化验收报告（v0.1.2）
 
 - 执行人：集成 QA 子代理 `qa-runner`
-- 执行日期：2026-12-17（Asia/Shanghai）；最终全量运行时间窗口约 11:22:37 – 11:26:02
+- 执行日期：2026-12-17（Asia/Shanghai）；最终全量运行窗口约 18:05:34 – 18:09:09
 - 最终验收命令：`npm test`（= `node tests/run-all.mjs`，串行运行 `protocol` → `e2e`）
-- **最终结论：全部通过 — 14 / 14 个用例通过（protocol 10 / e2e 4），0 失败，总耗时 205.5 秒（约 3 分 26 秒），退出码 0**
-- 版本说明：被测版本 **v0.1.1**（赛马体育转播 · 连点加速为主 + 摇一摇/手动蓄力加成 · 200 米混合结算：首名冲线后 5 秒收尾窗口）。v0.0.0 的验收历史见文末附录。
+- **最终结论：全部通过 — 15 / 15 个用例通过（protocol 10 / e2e 5），0 失败，总耗时 215.1 秒（约 3 分 35 秒），退出码 0**
+- 版本说明：被测版本 **v0.1.2**（赛马转播 · 连点 / 摇一摇二选一 · `player:mode` 开赛锁定 · `player:control {events}` · 结算频率走势图）。v0.1.1 / v0.0.0 的验收历史见文末附录。
 - 本次 QA 改动范围：仅 `tests/protocol.test.mjs`、`tests/e2e.test.mjs`、`docs/qa-report.md`、`test-results/**`；未改动 `server.js`、`public/**`、`README.md`、`package.json`、`tests/run-all.mjs`、`tests/helpers/**`；未做 git commit/push。
+- **未发现需要修复的业务 Bug（protocol / screen / phone 均 0 个功能性缺陷）；未创建 `docs/agent-notes-qa-v012.md`。**
 
 ---
 
@@ -16,35 +17,40 @@
 | 操作系统 | Windows 10（Microsoft Windows NT 10.0.19045.0） |
 | Shell | Windows PowerShell 5.1.19041.5607 |
 | Node.js / npm | v24.19.0 / 11.17.0 |
-| 浏览器 | Google Chrome 158.0.8127.109（`C:\Program Files\Google\Chrome\Application\chrome.exe`），playwright-core 1.66.0 headless 模式 |
-| 测试依赖 | `playwright-core` 1.66.0、`ws` 8.23.2（node_modules 已安装） |
-| 被测版本 | `package.json` 0.1.1；`server.js`（v0.1.1，含 Lead 的 closing 整数毫秒与截止 tick 物理裁剪两处修复）；`public/**` 为 phone-tap / screen-horse 完成后的最终 UI |
-| 端口隔离 | protocol 使用 18920–18984 区间动态空闲端口，e2e 使用 18990 起端口；每个套件自起自停 `server.js` 子进程；不占用 8080/8443 |
+| 浏览器 | Google Chrome 158.0.8127.109（`C:\Program Files\Google\Chrome\Application\chrome.exe`），playwright-core 1.66.0 headless |
+| 测试依赖 | playwright-core 1.66.0、ws 8.23.2 |
+| 被测版本 | `package.json` 0.1.2；`server.js`（v0.1.2；最终验收时 Lead 仅更新过启动横幅文案，协议逻辑未变）；`public/**` 为 phone-tap / screen-horse / screen-rate-chart 完成后的最终 UI |
+| 端口隔离 | protocol 使用 18920–18988 区间动态空闲端口，e2e 使用 18990 起端口；每个套件自起自停 `server.js` 子进程；不占用 8080/8443 |
 | HTTPS 用例 | protocol 用例 09：`PORT` + `HTTPS_PORT` + 临时 `CERT_DIR`（`%TEMP%\shake-rush-qa\` 下，运行后已清理），不写入根目录 `.cert` |
+| 局域网 insecure 用例 | e2e 用例 04：手机页通过 `http://<本机局域网IP>:<port>/play` 访问（`window.isSecureContext=false`），验证 HTTP 下摇一摇不可用；LAN IP 由 `/api/join-info.lanAddresses` 取得 |
 | E2E 浏览器参数 | `--disable-gpu`、`--autoplay-policy=no-user-gesture-required`、`--disable-background-timer-throttling`、`--disable-backgrounding-occluded-windows`、`--disable-renderer-backgrounding`、`--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling`、`--no-first-run`、`--no-default-browser-check`、`--mute-audio` |
+| 手机视口 | 390×844 与 360×640，`deviceScaleFactor=2`、`isMobile=true`、`hasTouch=true`、`locale=zh-CN`；**每台手机独立 BrowserContext（localStorage 隔离）** |
 
-隔离与清理核查（最终运行后）：18920–18999 无遗留监听端口；无遗留 headless Chrome 或测试 node 子进程；临时证书目录已清空。工作区中另有一个非本 QA 启动的 `node server.js`（监听 8080/8443，用于开发预览，根目录 `.cert` 属其所有），与本轮测试无关，未做改动。
+隔离与清理核查（最终运行后）：18920–18999 无遗留监听端口；无 QA 遗留的测试 node 子进程或 headless Chrome；临时证书目录已清空。工作区另有一个非本 QA 启动的 `node server.js`（开发预览用，根目录 `.cert` 属其所有），未做改动。
+
+---
 
 ## 2. 测试资产与运行命令
 
 | 文件 | 说明 |
 |---|---|
-| `tests/protocol.test.mjs` | 协议/服务端自动化验收 v0.1.1，10 个用例（本轮全部按新协议重写） |
-| `tests/e2e.test.mjs` | 真实 Chrome 浏览器联调验收 v0.1.1，4 个用例（本轮按连点 UI 与新结算规则重写，生成 22 张最终截图） |
-| `tests/run-all.mjs` | 串行调度两套测试、汇总结果并写 `test-results/qa/last-summary.json`（未改动，沿用） |
-| `tests/helpers/{harness,http,server,client,ports}.mjs` | 沿用上一阶段 helpers（未改动） |
-| `test-results/qa/protocol.log` `e2e.log` `npm-test.log` `last-summary.json` | 最终验收日志与机器可读汇总 |
-| `test-results/qa/xss-lobby-text-*.png` | XSS 纯文本渲染证据（按“最终截图须干净昵称”的要求，未放入 final） |
-| `test-results/final/*.png` | 22 张最终截图（见第 7 节） |
+| `tests/protocol.test.mjs` | 协议/服务端自动化验收 v0.1.2，10 个用例 |
+| `tests/e2e.test.mjs` | 真实 Chrome 联调验收 v0.1.2，5 个用例（本轮全面重写：连点/摇一摇二选一、走势图、模式可用性、键盘/长按/刷新恢复） |
+| `tests/run-all.mjs` | 串行调度、汇总结果并写 `test-results/qa/last-summary.json`（沿用未改） |
+| `tests/helpers/{harness,http,server,client,ports}.mjs` | 沿用（未改动） |
+| `test-results/qa/protocol.log` `e2e.log` `npm-test.log` `last-summary.json` | 最终 `npm test` 日志与机器可读汇总（UTF-8） |
+| `test-results/qa/e2e-v012-standalone.log` | 单独运行 `node tests/e2e.test.mjs` 的日志（5/5，75.9s） |
+| `test-results/qa/xss-lobby-text-*.png`、`phone-insecure-lobby-390x844.png`、`phone-permission-denied-lobby-390x844.png`、`phone-finish-overlay-tap-390x844.png`、`phone-closing-shake-390x844.png`、`screen-lobby-after-return-1920x1080.png`、`phone-lobby-after-return-390x844.png` | 安全/能力/过程证据截图（按“最终截图须干净昵称”的要求，XSS 证据不进入 final） |
+| `test-results/final/*.png` | 16 张最终截图（见第 7 节；v0.1.1 旧图已全部清理） |
 
 ```powershell
-# 全量（推荐；约 3 分 26 秒）
+# 全量（推荐；约 3 分 35 秒）
 npm test
 
 # 或直接调用 run-all，可只跑其中一套
 node tests/run-all.mjs            # protocol + e2e
-node tests/run-all.mjs protocol   # 仅协议/服务端（约 143 秒）
-node tests/run-all.mjs e2e        # 仅真实浏览器 E2E（约 63 秒）
+node tests/run-all.mjs protocol   # 仅协议/服务端（约 137 秒）
+node tests/run-all.mjs e2e        # 仅真实浏览器 E2E（约 78 秒）
 
 # 单独运行某一套 / 帮助
 node tests/protocol.test.mjs
@@ -54,184 +60,214 @@ node tests/run-all.mjs --help
 
 可选环境变量：`CHROME_PATH` 指定其他 Chrome；`NO_COLOR=1` 关闭彩色输出。
 
+**本轮运行历史**：protocol 单独最终运行 10/10（约 135.9s，17:43）；单独 E2E 5/5（75.9s，18:00–18:01，日志 `e2e-v012-standalone.log`）；最终 `npm test` 10/10 + 5/5、总耗时 215.1s（18:05–18:09）。
+
 ## 3. 通过 / 失败统计（最终 `npm test` 运行）
 
 ### 3.1 套件汇总
 
 | 套件 | 通过 | 失败 | 总用例 | 套件耗时（RESULT） | 进程耗时（run-all） | 退出码 | 日志 |
 |---|---:|---:|---:|---:|---:|---:|---|
-| 协议/服务端 `tests/protocol.test.mjs` | 10 | 0 | 10 | 140,966 ms | 142.6 s | 0 | `test-results/qa/protocol.log` |
-| 真实浏览器 E2E `tests/e2e.test.mjs` | 4 | 0 | 4 | 60,834 ms | 62.9 s | 0 | `test-results/qa/e2e.log` |
-| **合计** | **14** | **0** | **14** | — | **205.5 s（3 分 25.5 秒）** | **0** | `test-results/qa/npm-test.log`、`last-summary.json` |
+| 协议/服务端 `tests/protocol.test.mjs` | 10 | 0 | 10 | 135,489 ms | 137.1 s | 0 | `test-results/qa/protocol.log` |
+| 真实浏览器 E2E `tests/e2e.test.mjs` | 5 | 0 | 5 | 75,883 ms | 78.0 s | 0 | `test-results/qa/e2e.log` |
+| **合计** | **15** | **0** | **15** | — | **215.1 s（3 分 35 秒）** | **0** | `test-results/qa/npm-test.log`、`last-summary.json`（`ok:true`） |
 
 ### 3.2 用例耗时明细
 
 | 套件 | # | 用例（简题） | 耗时 | 结果 |
 |---|---:|---|---:|---|
-| protocol | 01 | HTTP：页面与静态资源、join-info、health、404/405、路径穿越防护 | 450 ms | PASS |
-| protocol | 02 | WS 基础：welcome/config（v0.1.1 新字段）、ping-pong、畸形与未知消息、角色互斥、错误码、连续控制包 | 673 ms | PASS |
-| protocol | 03 | 大厅：8 人、第 9 人 ROOM_FULL、昵称清洗截断、退出补位、掉线移除、重连顶号（新玩家字段） | 515 ms | PASS |
-| protocol | 04 | 主持人权限、CANNOT_START、倒计时锁定、host:reset 与倒计时无人自动回大厅 | 7,772 ms | PASS |
-| protocol | 05 | 速度模型（真实 20Hz 连点）：8 次/秒≈1.0、4 次/秒≈0.5、6 次/秒+shake0.7≈0.846、空包/旧 button≈0；停点/断流衰减与 tapRate 归零 | 10,726 ms | PASS |
-| protocol | 06 | 混合结算（真实一局）：首名冲线→closing 收尾窗口→收尾期第 2 人冲线→窗口到期结束；冲线者按 finishTimeMs / 未完赛者按距离；已冲线重连保留成绩；自动回大厅 | 42,267 ms | PASS |
-| protocol | 07 | 无人冲线：4 名慢速/不操作玩家跑满 30 秒，closing 全程 false、全部 finished=false/finishTimeMs=null，按距离降序排名 | 33,351 ms | PASS |
-| protocol | 08 | 比赛中掉线：6 秒内重连恢复身份与距离；超时（约 6 秒）被移除；host:reset 只保留在线玩家 | 14,100 ms | PASS |
-| protocol | 09 | HTTPS + wss：临时 CERT_DIR 自签证书、HTTPS join-info/页面、wss 握手与广播、默认校验拒绝自签 | 448 ms | PASS |
-| protocol | 10 | 全员冲线提前结束：2 名玩家都能冲线，第 2 名冲线后立即进入 finished（不等满 5 秒收尾窗口） | 30,664 ms | PASS |
-| e2e | 01 | 大屏 1920×1080 / 1280×720：加载、二维码、无溢出、Enter/按钮开始、R/返回大厅、无错误 | 8,725 ms | PASS |
-| e2e | 02 | 全流程（2 控制器 + 大屏）：加入→大厅 reload→开始→连点冲线/低频未完赛→长按不加速→手动蓄力→比赛中 reload→收尾窗口→官方成绩→返回大厅 | 39,884 ms | PASS |
-| e2e | 03 | 手机 390×844 / 360×640：加入校验、加入成功、大屏名字/lane、无“按住加速”、XSS 纯文本 | 5,607 ms | PASS |
-| e2e | 04 | 键盘控制：Space/J/F 各计 1 tap、按住 repeat 不连续计 tap、S 提升 shake、输入框内正常输入 | 6,617 ms | PASS |
+| protocol | 01 | HTTP：页面与静态资源、join-info、health、404/405、路径穿越防护 | 438 ms | PASS |
+| protocol | 02 | WS 基础：welcome/config（v0.1.2 新字段、旧字段移除）、state 玩家字段、ping-pong、畸形消息、角色互斥、错误码、连续控制包、限流 | 691 ms | PASS |
+| protocol | 03 | 大厅：8 人（新玩家字段、默认 tap）、ROOM_FULL、昵称清洗截断、退出补位、掉线移除、重连顶号 | 555 ms | PASS |
+| protocol | 04 | 模式选择与锁定：默认 tap、大厅切 shake/tap 并广播、无效 mode→BAD_MESSAGE、countdown/racing→MODE_LOCKED、跨轮与 reset/顶号保留、重进默认 tap、倒计时全员退出回大厅 | 4,064 ms | PASS |
+| protocol | 05 | 速度模型：tap 8/s≈1.0、tap 4/s≈0.5、shake 6/s≈1.0、shake 3/s≈0.5、配速对比、旧字段/空包=0、超限包钳制、停点窗口滑出/断流/恢复 | 10,737 ms | PASS |
+| protocol | 06 | 混合结算 + 频率走势（真实一局）：tap/shake 混合、closing 收尾窗口、rateHistory/avgRate/peakRate 深校验、非 finished 历史为空、比赛中/已冲线重连保留 mode 与历史、自动回大厅 | 42,302 ms | PASS |
+| protocol | 07 | 无人冲线 30 秒：closing 全程 false、全部 finished=false/finishTimeMs=null、按距离降序排名、rateHistory/avgRate/peakRate 正确（全 0 数据为 0） | 33,417 ms | PASS |
+| protocol | 08 | 比赛中掉线：6 秒内重连恢复身份/mode/距离；超时（约 6 秒）被移除并广播；host:reset 只保留在线玩家 | 14,116 ms | PASS |
+| protocol | 09 | HTTPS + wss：临时 CERT_DIR 自签证书、HTTPS join-info/页面、wss 握手/模式切换/广播（v0.1.2 字段）、默认校验拒绝自签 | 437 ms | PASS |
+| protocol | 10 | 全员冲线提前结束：tap 与 shake 玩家均能冲线，第 2 名（shake）冲线后立即进入 finished（不等满收尾窗口），历史/统计正确 | 28,729 ms | PASS |
+| e2e | 01 | 大屏 1920×1080/1280×720：加载、二维码、无溢出、无旧文案、lobby 模式标签、racing 手速/摇速、Enter/按钮开始、R/返回大厅 | 8,978 ms | PASS |
+| e2e | 02 | 完整混合模式一局（2 手机 + 大屏）：小明 tap（10 次/秒）冲线、小红 shake（合成体感约 2.5 次/秒）未完赛；模式选择与锁定、手机/大屏 UI、收尾窗口、结果与走势图、返回大厅 | 41,349 ms | PASS |
+| e2e | 03 | 手机 390×844 / 360×640：加入校验、加入成功、模式控件、无横向溢出、无旧文案、XSS 纯文本不执行不注入 | 5,475 ms | PASS |
+| e2e | 04 | 模式可用性：HTTP 局域网（insecure）→ 摇一摇禁用+提示；权限被拒（mock denied）→ 保持 tap+提示且不发 player:mode；tap 短流程正常 | 7,857 ms | PASS |
+| e2e | 05 | 键盘与刷新恢复：长按 pad 只 +1、Space/J/F 各 +1、shake 的 S 每次 +1、S/Space/J/F 跨模式无效、MODE_LOCKED、比赛中 tap/shake 各自 reload 恢复并继续输入、reset 保留 mode | 12,224 ms | PASS |
 
 `RESULT` 行原文：
 
 ```text
-RESULT {"suite":"protocol","passed":10,"failed":0,"total":10,"durationMs":140966}
-RESULT {"suite":"e2e","passed":4,"failed":0,"total":4,"durationMs":60834}
+RESULT {"suite":"protocol","passed":10,"failed":0,"total":10,"durationMs":135489}
+RESULT {"suite":"e2e","passed":5,"failed":0,"total":5,"durationMs":75883}
 ```
-
-> 统计口径：以 harness 的 `suite.test` 用例数为单位；每个用例内部包含数十条断言，任一断言失败即该用例 FAIL。最终运行 0 失败。
 
 ---
 
 ## 4. 覆盖范围与关键验证结论
 
-### 4.1 协议 / 服务端（`tests/protocol.test.mjs`，10 用例，v0.1.1 全部重写/新增）
+### 4.1 协议 / 服务端（`tests/protocol.test.mjs`，10 用例）
 
-| # | 用例 | 验证要点与关键结论 |
+| # | 用例 | 关键验证点与结论 |
 |---|---|---|
-| 01 | HTTP 基础 | `/`、`/screen`、`/screen/` 返回大屏 HTML，`/play`、`/play/` 返回手机 HTML（200 + text/html + 非空，不依赖具体 UI 版本/元素 ID）；`/api/health` 字段齐全；`/api/join-info` 的 `joinUrl`/`qrDataUrl`（合法 PNG）在 HTTP 模式下正确；运行时枚举 `public/` 下当前全部静态文件并校验逐字节一致（跳过并发重写中的文件）；404/ favicon 204；POST/PUT/PATCH/DELETE 全部 405 + `Allow: GET, HEAD`；编码路径穿越（`/..%2fserver.js` 等）全部 403 且不泄露 `server.js`/`package.json`/私钥；非法百分号编码 400 |
-| 02 | WS 基础 + 角色互斥 | `welcome` 首包；`config` 13 个字段（含 `finishWindowMs=5000`、`tapRateCap=8`、`tapWindowMs=750`、`shakeBonusFactor=0.55`、`raceDistanceM=200`、`maxSpeedMps=8.5`）；初始 state 精确等于 `{room,phase:'lobby',round:0,phaseEndsAt:null,elapsedMs:0,closing:false,players:[]}`；`ping/pong`；9 种畸形/未知消息 → `BAD_MESSAGE`; 非大屏 host 指令 → `HOST_ONLY`，未加入 control/leave → `NOT_JOINED`；**角色互斥**：大屏连接发 `player:join` → `BAD_MESSAGE`（且仍可重复 `screen:hello`、空房间 host:start → `CANNOT_START`），已加入玩家发 `screen:hello` → `BAD_MESSAGE`；非法 `clientId`/昵称错误码；8 位与 64 位 clientId 边界；大厅新/旧格式控制包被静默忽略且 state 玩家字段严格为 v0.1.1 集合（含 `tapRate`/`finishTimeMs`，**无 `button`**）；250 条新旧格式混合突发控制包被静默限流、连接存活、服务端无异常日志 |
-| 03 | 大厅 | 8 人加入：lane 0..7、颜色、`finished=false`/`finishTimeMs=null`/`rank=0`/`tapRate=0`/`shake=0`；昵称清洗与截断（控制字符删除、空白折叠、16 中文字符截 12、emoji 不拆代理对）；第 9 人 `ROOM_FULL`；退出即广播并空出 lane；补位取最小空 lane；大厅掉线立即移除；顶号恢复原 playerId/lane/昵称（`reconnected=true`）、旧连接 4001、不产生重复玩家、旧连接关闭不误标离线 |
-| 04 | 主持人 / 倒计时 / 重置 | 无人 host:start → `CANNOT_START`；手机端 host 指令 → `HOST_ONLY`；倒计时 state/tick：`elapsedMs=0`、`closing=false`、**tick `rank=0`**、`finishTimeMs=null`、`tapRate=0`；倒计时期间控制包被忽略（tick 中 tapRate/shake/speed/distance 仍 0）；倒计时加入 → `ROOM_LOCKED`；重复 host:start → `CANNOT_START`；host:reset 保留 round/玩家并重置全部新字段；倒计时自动进入 racing：**首个 racing tick 即实时名次 1..N**、`phaseEndsAt` 为 30s 截止；比赛中 8 次/秒连点 1.2s 后 speed>0.5、tapRate>3、distance 增加、实时第 1；比赛中 host:reset 重置；倒计时中全员退出 → 自动回 lobby；仅剩掉线玩家的倒计时结束后直接回 lobby 并清理掉线者 |
-| 05 | 速度模型 + 停点/断流 | 驱动为真实 20Hz 定时器 + 按真实时间累积 taps（与定时器漂移无关）。采样 1.5s（≥30 tick）：**8 次/秒**平均速度 ∈ [0.94, 1.0005]（校准探针实测 0.988，区间 0.904–1.0，tapRate 均值 7.83）；**4 次/秒**平均 0.5±0.05（实测 0.494，max≤0.52）；**6 次/秒+shake 0.7** 相对理论值 `1-0.25×0.615=0.84625` 误差 ≤0.045（实测 0.845），shake 恒为 0.7；**空包 20Hz**、**旧 `{button:true}` 长按** 全程 speed/tapRate/distance=0。停点阶段：tap8 停点但继续发空包 → 不是 350ms 断流，tapRate 在停点后 540–1300ms 随 750ms 窗口滑出归零、1.5s 后 speed≤0.05、期间 300ms 内 speed 仍>0.6；tap4 完全停发 → 首个 tapRate=0 的 tick 在 290–850ms（350ms 断流）出现、1.5s 后速度≤0.05；combo 完全停发 → 断流后 shake 同时清零（<280ms 内仍为 0.7）；重新发包 0.9s 后速度恢复>0.5 |
-| 06 | 混合结算（真实一局，4 人） | A=10 次/秒（目标 1.0，约 23.7s 冲线）、B=7 次/秒+shake 0.7、C=2 次/秒、D=空包。首名 A 冲线后收到 `closing=true` 的 state：`phaseEndsAt` 为**整数毫秒**（Math.round 修复后）且精确等于 `min(30s, 开赛+A.finishTimeMs+5000)`、明显短于 30s；首名冲线前所有 tick `closing=false` 且 `phaseEndsAt` 保持 30s；收尾期 tick 持续携带 `closing=true` 与新 `phaseEndsAt`；B 在收尾窗口内继续奔跑并冲线（tick 可见，因 C、D 仍在线未完赛比赛不立即结束）；收尾窗口到期时结束（`serverTime` 与期望到期时刻误差 ≤ 数百 ms）；final state：A/B `finished=true`、`finishTimeMs` 递增、rank 1/2、distance=200，C/D `finished=false`、`finishTimeMs=null`、按距离排 3/4；之后验证：收尾期 A（已冲线）掉线重连保留 finished/finishTimeMs/rank、finished 阶段再掉线重连仍保留、新玩家 `RACE_FINISHED`、约 10s 自动回大厅（round/玩家 id/lane 保留、全部字段重置）、随后可立即开下一轮 |
-| 07 | 无人冲线（真实 30 秒） | 4 名慢速/不操作玩家（4 次/秒≈125m、3 次/秒≈94m、2 次/秒≈60m、空包 0m）跑满 30 秒：开赛约 30 秒进入 finished；全程所有 tick/state `closing=false`、`phaseEndsAt` 保持 30s 截止、无人 finished；final state 全部 `finished=false`、`finishTimeMs=null`，按距离降序 W2>W3>W1>W4 排名；随后 host:reset 清理（自动回大厅由用例 06 覆盖） |
-| 08 | 掉线重连 / 超时移除 | 两名 8 次/秒连点玩家；A terminate 后宽限期内保留（connected=false、finished=false、tapRate/shake 清零）；约 0.9s 后同 clientId 重连：`reconnected=true`、playerId/lane/round/name 不变、距离不回退、恢复连点后 1.5s 内距离继续增长且速度/tapRate 恢复、无重复玩家；B 掉线不重连约 6 秒（实测 5.6–7.0s 窗口）后移除并广播 state；A 继续比赛；host:reset 后大厅只保留 A |
-| 09 | HTTPS + wss | 临时 CERT_DIR 生成自签证书（SAN 含 127.0.0.1/localhost）；HTTPS 页面 200；HTTPS join-info（`secureJoin=true`、`joinUrl=joinUrlHttps`）；`wss://` welcome/config/state 广播、角色互斥、ping/pong；HTTP 端口普通 `ws://` 与 wss 共享房间；默认证书校验拒绝自签 |
-| 10 | 全员冲线提前结束 | A=10 次/秒、B=6 次/秒+shake 0.9，两人均能在收尾窗口内冲线；A 先冲线触发 closing（`phaseEndsAt` 整数、约 A+5s）；B 冲线后**立即**进入 finished（结束时刻≈B.finishTimeMs，早于收尾窗口到期 >200ms，最后 racing tick 到 finished 间隔 ≤200ms）；final state 两人均 `finished=true`/distance=200、rank 1/2、`finishTimeMs` 递增；收尾期 tick 中 B 始终未 finished（冲线即结束，不再产生 racing tick） |
+| 01 | HTTP | `/`、`/screen`、`/play` 返回 HTML（200/text-html，不依赖具体 UI 元素 ID）；HEAD/health；`/api/join-info` 的 `joinUrl`/`qrDataUrl`（合法 PNG）；运行时枚举 `public/` 当前实际静态文件并校验字节一致（并发重写中的文件跳过）；404/204；POST/PUT/PATCH/DELETE → 405 + `Allow: GET, HEAD`；编码路径穿越/`.cert` 私钥访问被 400/403/404 拒绝且不泄露；非法百分号编码 400 |
+| 02 | WS 基础 | welcome 首包；`config` 字段集合**严格 13 键**（`rateWindowMs=750`、`modeFullRates={tap:8,shake:6}`；`tapRateCap`/`tapWindowMs`/`shakeBonusFactor` 不存在）；初始 state 精确；ping/pong（含缺 t）；9 种畸形/未知消息 → BAD_MESSAGE；角色互斥（大屏连接 player:join → BAD_MESSAGE、玩家连接 screen:hello → BAD_MESSAGE）；HOST_ONLY/NOT_JOINED（含 player:mode、player:control 新旧格式）；加入参数校验/NAME_INVALID；state 玩家严格 15 键（含 `mode/rate/rateHistory/avgRate/peakRate`，**无 `tapRate/shake/button`**），tick 玩家严格 8 键（无 rateHistory/avgRate/peakRate）；加入默认 tap；大厅控制包（events 或旧 taps/shake）忽略；退出重进；250 条新旧控制包突发不崩溃不报错；**单连接限流**：约 70 条非控制消息耗尽令牌 → RATE_LIMITED，ping 仍可用 |
+| 03 | 大厅 | 8 人昵称清洗/截断（C0/C1 控制字符、空白折叠、12 码点、emoji 不拆代理对）逐字匹配；颜色/lane/默认 tap/历史空/重置字段；第 9 人 ROOM_FULL；退出移除并广播、控制/模式/退出 → NOT_JOINED；补位取最小空 lane；大厅掉线立即移除；退出后同 clientId 重进为新玩家（新 playerId、lane 2、默认 tap）；顶号恢复原玩家（含 mode 等新字段）、旧连接 4001、不产生重复玩家 |
+| 04 | 模式选择与锁定 | 未加入 player:mode → NOT_JOINED；8 种无效 mode（'TAP'、'Shake'、'button'、''、'shake '、null、123、缺省）→ BAD_MESSAGE 且不广播；同 mode 请求静默无操作、不报错不广播；大厅切 shake/tap 广播 state（host 与玩家自身均收到），state 字段/历史仍为空；；countdown 重复 host:start → CANNOT_START，有效 mode 切换 → MODE_LOCKED；countdown 状态/ tick：rank=0、elapsedMs=0、rate=0、mode 已锁、phaseEndsAt 整数；倒计时加入 → ROOM_LOCKED；倒计时控制包不生效（racing 起点 rate/distance=0）；`#mode-switch` 锁定期间的 UI 行为由 E2E 覆盖；host:reset/下一轮保留 mode；顶号保留 mode；退出重进默认 tap；倒计时全员退出自动回大厅；空房间 CANNOT_START；racing 阶段 → MODE_LOCKED |
+| 05 | 速度模型 | 8 名真实 20Hz events 玩家：tap 8/s 均速 0.988、rate 均值 7.83；tap 4/s 均速 0.494、rate 均值 3.92；shake 6/s 均速约 0.945（750ms 窗口量化）、rate 均值约 5.64；shake 3/s 均速 0.498、rate 均值约 2.95。**均值严格 ≈0.5（±0.06），瞬时上限放宽（tap4 ≤0.72、shake3 ≤0.76）**——4 次/秒在 750ms 窗口内偶尔含 4 个事件（raw=5.33→0.667）属正常量化。tap4 与 shake3 的均速、归一化 mean_rate/full_rate（容差 0.055，不依赖瞬时峰值）与累计距离基本一致，且均远小于满速；shake6 与 tap8 距离同档；旧 `taps`/`shake` 字段/空包 → 0；`events:99` 被安全钳制且不崩溃（rate 始终 ≤ 满速）；旧字段/空包玩家恒 0；实时名次排序校验；racing 切换 mode → MODE_LOCKED。停点（空包持续发送）：rate 在停点后约 750ms 窗口滑出归零（观测 540–1300ms），300ms 内速度仍 >0.6；完全停发：350ms 断流清空队列并归零（观测 290–850ms range）；重新发事件 0.9s 后恢复速度 >0.5、rate >4；reset 后 mode 保留 |
+| 06 | 混合结算 + 频率走势（真实一局） | A tap 10/s（约 23.9s 冲线）、B shake 6/s（收尾窗口内约 25.1s 冲线）、C tap 2/s、D shake 1.5/s（比赛中掉线 0.6s 后重连）、E 空包。racing state 历史为空；中段 tick 实时 mode/rate/rank；D 掉线→宽限期内重连保留 mode/距离并继续发事件；closing state：A finished=true、tA 整数、phaseEndsAt 为**整数**且 = min(30s, 开赛+tA+5s)、closing 广播≈tA、B 仍跑；首名冲线前 tick closing=false/phaseEndsAt=30s 截止且无人 finished，remainingMs/elapsedMs 公式正确；收尾期 B 冲线（tB<tA+5000 且 < windowEnd-200）后比赛继续到窗口到期结束（serverTime 与期望到期差 −2..+300ms）；finished：A/B finished=true、finishTimeMs 递增、rank 1/2、distance=200；C/D/E finished=false、finishTimeMs=null（C/D 按距离+lane 排 3/4、E 第 5）、所有 rate=0；**rateHistory 深校验**：`{t,rate}` 整数毫秒严格递增、rate 为 2 位小数且 ≤ 模式满速、首采样 t=1000；冲线者最后采样 ≤ finishTimeMs 且 ≈（补采样时相等，否则距上一秒采样 <250ms），冲线后绝不再采样；未完赛者最后采样 ≈ 窗口结束（≤300ms）；用 rateHistory 自算时间加权均值/峰值与 avgRate/peakRate 差 ≤0.06、avg/peak 保留 2 位小数；E 全 0 → avg=peak=0 且历史全 0；C/D 距离接近、C.avgRate/8 与 D.avgRate/6 接近（配速一致）；D 历史跨重连前后连续。finished 阶段：新玩家 RACE_FINISHED、C 切 mode → MODE_LOCKED、A 顶号保留 mode/finishTime/rank/历史/均值峰值、B 掉线后保留并可重连（mode/成绩/历史/均值峰值均保留）；结果期约 10s 自动回大厅（实测 9.5–10.9s 窗口）：round/玩家 id/lane/name/mode 保留、历史与成绩清空；下一轮 countdown 与 host:reset 后 mode 保留 |
+| 07 | 无人冲线 30 秒 | 4 人（W1 tap 3/s、W2 shake 2/s、W3 tap 2/s、W4 shake 空包）跑满 30 秒：全部 finished=false、finishTimeMs=null、closing 全程 false、phaseEndsAt 恒为 30s 截止；按距离降序 W1>W2>W3>W4 排名；每个玩家有真实 rateHistory（约 31 个采样点，最后 30000 补采样）、W4 全 0 且 avg/peak=0；tick remainingMs/elapsedMs 公式正确；host:reset 保留 mode；结束时刻与结果期时长符合预期 |
+| 08 | 掉线重连/超时 | 两名 8 events/s 玩家；A 掉线后宽限期内保留（connected=false、rate=0、mode 保留、历史空）；收尾重连身份/mode/距离不回退、约 1.5s 后距离继续增长/速度/rate 恢复、无重复玩家；B 掉线不重连约 6 秒（5.6–7.0s 窗口）移除并广播；A 继续比赛；host:reset 只保留线上玩家且 mode 保留 |
+| 09 | HTTPS + wss | 临时 CERT_DIR 自签证书（SAN 含 127.0.0.1/localhost）；HTTPS 页面/join-info（secureJoin=true、joinUrl 首选 https）；wss config 严格 v0.1.2；wss 加入默认 tap 字段；wss 上 player:mode → shake 并广播 state；无效 mode → BAD_MESSAGE；角色互斥；HTTP `ws://` 与 wss 共享房间；默认 TLS 校验拒绝自签 |
+| 10 | 全员冲线提前结束 | A tap 10/s、B shake 6/s：A 先冲线触发 closing（phaseEndsAt 整数 = min(30s, tA+5s) 且早于 30s 截止）；B 在收尾窗口内冲线（tB<tA+5000，且早于 windowEnd-200）；B 为最后一名在线未完赛者 → 冲线后**立即** finished（serverTime≈tB，−5..+250ms，早于窗口到期 >200ms）；收尾期 racing tick 内 A 已 finished/rate=0，B 始终未 finished；收尾期 racing tick 数阈值 >12（B 约在 A 后 1.1–1.4s 冲线，实际约 23–40 个 tick）；最后 racing tick → finished ≤200ms；final：两人 finished、distance=200、rank 1/2、历史/均值峰值正确、rate=0；reset/下一轮保留 mode |
 
-补充：用例 06/10 在 Lead 完成两项小修后增加了整数断言（`Number.isInteger(closing.phaseEndsAt)` 与收尾 tick 的 `phaseEndsAt` 整数性），最终全量运行通过。
+补充说明（测试口径）：
 
-### 4.2 真实浏览器 E2E（`tests/e2e.test.mjs`，Chrome headless，4 用例，v0.1.1 全部重写）
+- 协议测试所有等待均为服务端真实时间：3s 倒计时、20–30s 实跑、5s 收尾窗口、6s 掉线宽限、10s 自动回大厅；未使用 fake timer。
+- 时序容差覆盖 Windows 计时器分辨率（30Hz tick 实际可能约 21–27Hz）与事件循环抖动；速率类断言以均值为准，瞬时值只作宽松上限。
+- 限流验证：`player:control` 超速被静默丢弃（不报错）；非控制消息耗尽令牌返回 RATE_LIMITED，ping 不受限流。
 
-| # | 用例 | 验证要点与关键结论 |
+### 4.2 真实浏览器 E2E（`tests/e2e.test.mjs`，Chrome headless，5 用例）
+
+| # | 用例 | 关键验证点与结论 |
 |---|---|---|
-| 01 | 大屏 1920×1080 / 1280×720：加载、二维码、无溢出、阶段切换 | 无 console error/page error/失败请求/外链请求；`#qrImg` 的 `src` 与 `/api/join-info.qrDataUrl` 完全一致且可见加载；`#joinUrl` 与接口一致；开始按钮初始禁用、文案“开闸起跑”；3 名 WS 模拟玩家（追风少年 8 次/秒、赤兔骑士 3 次/秒、夜场黑马空包）加入后 `#joinCount=3`、`.li-name` 前三为三名玩家、其余“待定”、8 条赛道信息、就位提示 3 位；1920×1080 大厅无滚动/溢出、舞台完整在视口内、无“按住”文案；键盘 Enter → countdown（`#countdownOverlay` 显示、数字 1–3、`#rcLabel`“倒计时”、dock 切换）→ racing（遮罩隐藏、`#rcLabel`“比赛用时”、`#liveChipText`“LIVE”、`#closingBanner` 隐藏、`#rcDigits` 按 mm:ss.cc 递增、3 张 `.lb-card` 且手速/距离出现变化）；1280×720 racing 缩放适配、计时继续递增；按 R 回大厅（玩家保留、下一轮第 02 轮、结果层未开、1280×720 适配、停留 1.2s 不自动开赛）；点击 `#startBtn` 按钮 → countdown，再点 `#resetBtnRace` 回大厅（下一轮第 03 轮） |
-| 02 | 全流程（2 真实手机页面 + 大屏） | 详见下方细项；结束无 console/page error、无失败请求、无外链 |
-| 03 | 手机 390×844 / 360×640：加入校验、加入成功、大屏名字/lane、无“按住加速”、XSS | 390×844：加入页/大厅无横向与纵向溢出、无“按住/长按”类旧文案；空昵称与纯空白 → “请输入昵称”，13 字符 → 计数 13/12 且“昵称最多 12 个字符”，期间服务端 players=0；填入“手机甲”→ 截图 → 加入成功、`#lobby-name`/`#lobby-lane`（#1 赛道）、localStorage 三键、大屏第 1 条赛道显示“手机甲”且 `.li-no` 为 01；360×640：加入页/大厅无溢出、按钮与关键元素在视口内、加入“小屏用户”后大屏第 2 条赛道显示“小屏用户”、`#lobby-lane` #2 赛道；XSS：完整 payload（36 码点）被界面长度校验拦截（不提交、`window.__xss` 未设置）；直接经 WS 发送完整 payload 时服务端按码点截断为 `<img src=x o` 入房，大屏 `.li-name`/左侧赛道条与手机端 `.player-chip-name` 均以纯文本显示（子元素数 0、无注入 img/svg/script/iframe、`#qrImg` 以外无图片、无 `/x` 404 请求、`window.__xss` 未定义）；关闭该连接后 joinCount 回到 2；XSS 证据截图仅存 `test-results/qa/` |
-| 04 | 键盘控制 | 焦点在 `#name-input` 时输入 `A S J F` 原样保留、不产生 taps；输入框内 Enter 提交加入；大屏 Enter 开始 → racing；加入后焦点不在输入框；Space、J、F 各按一次：页面实际发出的控制包 taps 恰好 +3，服务端 tick 峰值 tapRate≈4.0（>2.5 且 ≤4.01）、峰值 speed>0.2、产生位移，手机端 `#race-tap-rate` >0；等速度回落后：按住 Space（真实 keydown + 页面内派发 10 次 `repeat=true` 的自动重复事件）全程只产生 1 个 tap、服务端 tapRate≤1.33、speed≤0.2，松开不补发；S 连按 6 次：不产生 taps，服务端峰值 shake>0.4、峰值 speed>0.35，手机端能量 0→>30；大屏 R 回大厅、手机回 lobby；无 console/page error 与外链 |
+| 01 | 大屏 1920×1080 / 1280×720 | 无 console/page error、无失败请求、无非本源请求；二维码 `src===join-info.qrDataUrl` 且已加载可见；`#joinUrl` 一致；空场开始按钮禁用/“开闸起跑”；HTTP 模式提示体感需 HTTPS；3 名 WS 模拟玩家（tap 8/s、shake 6/s、tap 空包）加入：大屏 lobby `.li-mode` 显示 连点/摇一摇（data-mode、空位隐藏）、`.li-freq-word` 手速/摇速、joinCount/名字/就位提示；Enter → countdown 遮罩/数字、dock 切换 → racing（`#rcLabel` 比赛用时、LIVE、收尾横幅隐藏、时钟按 mm:ss.cc 递增、3 张榜单卡片显示各模式与手速/摇速数值、空包 0、赛道条频率口径）；1280×720 适配与时钟继续递增；按 R 回大厅（玩家与 mode 保留、下一轮提示 +1、结果层未开、1.1s 内不自动开赛）；点 `#startBtn` 再次倒计时、点 `#resetBtnRace` 回大厅（下一轮再 +1）；1920/1280 均无溢出；无旧文案 |
+| 02 | 完整混合模式一局（2 手机 + 大屏） | 详见下方细项；最终无页面错误、无非本源请求 |
+| 03 | 加入校验 / 布局 / XSS | 390×844：空/空白 → “请输入昵称”；13 个码点 → 计数 13/12、“昵称最多 12 个字符”；期间 health players=0；填入“手机甲”(3/12) 截图后加入 → 大厅 #1 赛道、localStorage 三键、chips、模式切换控件（tap 选中、shake 可用、未锁定、`开赛后锁定` 文案）、旧控件 `#btn-charge/#lobby-tap-btn/#lobby-energy-num` 不存在、无旧文案、加入页/大厅均无横向/纵向溢出；大屏第 1 条赛道显示 手机甲/连点/01；360×640：加入页与大厅无横向/纵向溢出、加入按钮/输入框/模式切换/退出按钮在视口内、填入“小屏用户”(#2 赛道)、大屏前两条赛道对应；XSS：完整 payload（36 码点）被前端长度校验拦截（仍停在 join、`window.__xss` 未设、不上报服务端），经 WS 直发时服务端按码点截断为 `<img src=x o` 入房（lane 2）：大屏 `.li-name` 纯文本（匹配 1 个、子元素 0、无注入 img/svg/script、除 #qrImg 外无图片、`window.__xss` 未定义、赛道条文本含截断串/03/连点），手机端 chips 纯文本（子元素 0、无注入元素、`window.__xss` 未定义）；证据截图仅存 qa；XSS 连接断开后 joinCount 回到 2 |
+| 04 | 模式可用性（insecure / 权限被拒） | 真实局域网 HTTP 来源：`isSecureContext=false`；`#mode-shake.disabled=true`、aria-disabled、title 提示；`#mode-tap` 仍选中可用；`#mode-hint` 错误提示含“不支持摇一摇/HTTPS”；`#sense-panel[data-status=insecure]`；两处 `[data-insecure]` 显示并说明改用 HTTPS；JS 点击禁用按钮不发 player:mode；截图存 qa。模拟 iOS 权限被拒（`DeviceMotionEvent.requestPermission → 'denied'`）：加入后 pending 状态 → 点击 `#mode-shake` → sense `denied`、保持连点、modeTag 连点加速、hint 错误提示“未获得体感权限…可再次点击重试”、toast 提示、`#lobby-sense-btn` 变“重新授权”、未发送任何 player:mode、`#mode-shake` 保持可再次授权（不标记为硬件不可用）；截图存 qa。两台受限手机以 tap 正常进入 countdown/racing：`[data-mode=tap]`、模式按钮锁定；被拒权限手机用 tap 连点泵产生 events 并让服务端 rate>2、速度上升；insecure 手机未操作 rate=0；`host:reset` 正常回大厅；无旧文案 |
+| 05 | 键盘 / 长按 / 模式锁定 / 刷新恢复 | tap 手机 A：真实鼠标按住 `#tap-left` 约 780ms → 控制包 events 仅 +1（+150/+430/+780ms 三次采样及松手后均仍为 1）；按住期间服务端 rate=1.33（≤1.34）、speed≤0.2；松开后 blur；Space/J/F 各按一次 → events +3、手机 `#race-tap-rate` >0、服务端 rate>2.5、速度上升；S 连按 3 次 → events +0。shake 手机 B：Space/J/F 各按一次 → events +0；S 按 3 次（每次间隔 360ms）→ events +3、服务端 rate 0.5–6、速度开始上升；比赛视图无 `#tap-left/#tap-right`、`#race-tap-rate` 隐藏且为空、无可见 canvas、无频率数字/“手速/摇速”文本。racing 中 `#mode-switch.is-locked`、模式按钮禁用（点击不发 player:mode）；直接发 `player:mode`（A→shake、B→tap）各收到 MODE_LOCKED toast，服务端 mode 保持 tap/shake。**刷新恢复**：A reload → ≤8s 自动恢复 race 视图、race-name 键盘阿键、`[data-mode=tap]`、连点区可见、无倒计时/冲线遮罩、模式按钮锁定、`#lobby-mode-tag` 连点加速；服务端 A connected=true、mode tap、同 playerId、无重复玩家、未重发 player:mode；reload 后 Space 仍计 1 个事件、8Hz 连点泵恢复（events≥5、服务端 rate>2、speed>0.2）。B reload → race-name 摇摇阿摇、`[data-mode=shake]`、连点区隐藏、摇一摇区可见、`#race-tap-rate` 隐藏/为空、无 canvas/频率数字、服务端 B mode shake/同 playerId；reload 后 S 两次 → events +2、服务端 rate 0.5–6。最后 host:reset：两台手机回大厅且保留各自 mode（A tap / B shake）、模式切换解锁可用 |
 
 **全流程（用例 02）细项（全部通过）：**
 
-1. 加入：真实手机页面先后加入“小明”（lane 0）、“小红”（lane 1），`#lobby-lane` 为 #1/#2 赛道；加入页与大厅无溢出、无“按住”文案、含“连点加速”玩法；大屏 `#joinCount=2` 且 `.li-name` 前两位为小明/小红；大厅 `#lobby-tap-btn` 连点 3 次后 `#lobby-energy-num` 上升（单次蓄力 +0.34 约 0.15s 衰减完，故连点后立即读取）。截图 `screen-lobby-players-1920x1080.png`、`phone-lobby-390x844.png`。
-2. **等待大厅 reload**：手机 A `reload()` 后自动重新加入回到 lobby 视图并显示“小明”（≤6s）；服务端仍 2 人、lane 0/1 保留、clientId 不变；大屏 joinCount 仍 2。
-3. 点击大屏 `#startBtn` → countdown：两台手机自动进入 race 视图并显示倒计时遮罩（数字 1–3）与正确姓名，左右连点区 `#tap-left`/`#tap-right` 与 `#btn-charge` 均存在；随后 racing，遮罩隐藏；比赛视图无“按住”文案。
-4. **A 快速连点**：先做 3 次真实鼠标点击（左/右/左），页面发出的控制包 taps 恰好 +3；随后启动页面内连点泵（每 100ms 向 `#tap-left`/`#tap-right` 交替派发真实 `PointerEvent('pointerdown')`，走被测页面真实事件处理）。
-5. **长按不持续加速**：B 用真实鼠标按住 `#tap-left` 约 760ms（期间 `is-down` 视觉态生效）→ 页面发出的控制包 taps 全程只 +1（长按 320ms 时 +1、760ms 时仍 +1，松开后不补发）；服务端 tick 中 B 的 tapRate≤1.33、speed≤0.2、位移<2m。
-6. **手动蓄力**：B 快速点击 `#btn-charge` 5 次 → 服务端 tick 峰值 shake>0.6、峰值 speed>0.3，手机端 `#race-energy-num` >40%；蓄力点击不产生 taps；停手 1.7s 后 shake/speed 与手机能量均回落到 0。
-7. **B 低频连点**（页面内连点泵 2.5 次/秒，仅点 `#tap-left`）1.4s 后核对服务端：A tapRate>6、speed>0.8、rank 1、距离>28m；B rank 2、tapRate 1.3–4.1、speed 0–0.5、A 领先 B>18m；A 手机端 HUD：姓名/第 1 名/共 2 人/第 N 轮/“剩余时间”/剩余秒数递减/距离>28m/速度>25 km/h/手速>6 次/秒/总里程 200/收尾横幅与冲线遮罩隐藏；截图 `phone-racing-390x844.png`。
-8. 大屏 racing：`#rcLabel`“比赛用时”、`#liveChipText`“LIVE”、`#rcDigits` >3s、`#rcRemain` 递减、2 张 `.lb-card` 中按昵称找到小明卡片（含高手速/领先/速度）与小红卡片（含手速/落后）、左侧赛道条含姓名与 km/h；1920×1080 无溢出；截图 `screen-racing-1920x1080.png`。切 1280×720：无滚动/溢出、2 张卡片、计时继续递增；截图 `screen-racing-1280x720.png`；恢复 1920×1080。
-9. 手机 B 切 360×640（保持低频连点）：race 视图无横向/纵向溢出，左右点击区尺寸 >100×150 且在视口内，`#btn-charge` 在视口内，控制包仍以约 20Hz 发送（300ms ≥4 包）；截图 `phone-racing-360x640.png`；恢复 390×844 后停止 B 连点泵。
-10. **比赛中 reload B**：`reload()` 后 ≤6s 自动恢复 race 视图、“小红”身份、`#countdown-overlay` 隐藏；服务端仍 racing、2 人、B 的 playerId 不变、connected=true、finished=false、finishTimeMs=null、距离不回退、clientId 不变；恢复后 700ms 内继续发出 ≥8 个控制包（约 20Hz）；期间 A 仍保持 tapRate>6、speed>0.8。
-11. **首名冲线 → 收尾窗口**：observer 收到 `closing=true` 的 state：A.finished=true、`finishTimeMs` 为整数且约 22–28.5s、rank 1、distance=200、tapRate=0；B finished=false、finishTimeMs=null、rank 2、distance 在 2–120m 且落后 >80m；`phaseEndsAt` 为整数毫秒且等于 `min(30s, 开赛+A.finishTimeMs+5000)`、比 30s 截止缩短 >500ms。
-12. **大屏收尾**：`#stage[data-closing=true]`、`#closingBanner` 显示、`#closingBannerSec`/`#closingSec` ∈ (0,5]、`#rcLabel`“收尾冲刺”、`#liveChipText`“CLOSING”、榜单副标提示收尾窗口、收尾横幅含“首名：小明 · 冲线 00:xx.xx”、左侧小明赛道条显示“获胜/冲线时间”、小红赛道条显示“收尾冲刺”、小明卡片显示获胜/冲线时间；1920×1080 无溢出；截图 `screen-closing-1920x1080.png`。
-13. **手机 A 冲线遮罩**：`#finish-overlay` 显示、`#finish-time` 等于服务端 finishTimeMs 的 mm:ss.cc 格式化、`#finish-rank`“1”、`#finish-sub` 显示等待收尾/等待其他选手、`#timer-cap` 为“收尾冲刺/已冲线”、点击区锁定；截图 `phone-finish-overlay-390x844.png`。
-14. **手机 B 收尾**：`#timer-cap` 文本变为“收尾冲刺”、`#race-timer` 切换为收尾窗口剩余（≤5s）、`#closing-banner` 显示且 `#closing-left` ∈ (0,5]、`#race-foot-hint` 含“最后机会”、未显示冲线遮罩、点击区未锁定；无横向溢出；截图 `phone-closing-390x844.png`。
-15. **收尾到期 → finished**：observer 收到 finished state，其 `serverTime` 在期望到期时刻的 [−2, +300]ms 内；A finished=true/finishTimeMs 不变/rank 1/distance=200；B **finished=false、finishTimeMs=null**、rank 2、distance<120 且 <200；全部 speed/tapRate/shake=0、connected=true；收尾期所有 tick 均为 closing=true、A 已冲线、B 未冲线。
-16. **大屏官方成绩**：`#results.is-open`、`aria-hidden=false`、`#stage[data-phase=finished]`、`#closing=false`、`#rcLabel`“官方成绩”、`#liveChipText`“FINAL”、`#rcDigits` 等于 A 冲线用时；`#resultsChip` 含“第 N 轮”与“2”；`#podium1` 非 ghost 且 `.po-name`=小明、`.po-result`=“冲线 00:xx.xx”；`#podium2` 非 ghost 且为小红、`.po-result`=“未完赛 · 距离 xx.x m”；`#podium3` 为 ghost（虚位以待）；`#boardList` 真人行恰 2 行且逐字段等于 `[{rank:'1',name:'小明',lane:'L01',result:'冲线 00:xx.xx',tag:'冲线'}, {rank:'2',name:'小红',lane:'L02',result:'未完赛 · xx.x m',tag:'未完赛'}]`，其余 6 行为 ghost；B 行不含“冲线”；`#boardCount`“共 2 人 · 200M”；`#autoNextRound` 为当前轮+1、`#autoNextSec` ∈ [1,10]；`#resultsResetBtn` 可见；1920×1080 无溢出、无“按住”文案；截图 `screen-results-1920x1080.png`。
-17. **手机 A 结果页（冲线）**：`#view-result`、`#result-hero[data-finished=true]`、`data-tier=gold`、标题“冲线！”、`#result-rank`“1”、姓名小明、`#result-finish-time` 等于 “00:xx.xx”（与服务端一致）、`#result-distance`“200.0”、`#result-total`“2”、副标含“冲线用时 00:xx.xx”、`#result-medal` 显示“冠军”、`#result-list` 两行（小明“冲线 00:xx.xx” is-finished；小红“未完赛 · xx.x m” is-unfinished）、`#result-next-num` ∈ [1,10]、无横向溢出；截图 `phone-result-finished-390x844.png`。
-18. **手机 B 结果页（未完赛）**：`#result-hero[data-finished=false]`、tier=none、标题“第 2 名”、rank 2、姓名小红、`#result-finish-time`=“未完赛”、`#result-finish-card` 带 is-unfinished、`#result-distance` <200 且与服务端最终距离（1 位小数）一致、`#result-dist-total`“200”、副标“未完赛 · 距离 xx.x m”、不显示奖牌、榜单中 B 行为“未完赛 · …”、`#result-next-num` ∈ [1,10]；无横向溢出；截图 `phone-result-unfinished-390x844.png`。
-19. **360×640 结果页（未完赛）**：切 360×640 后无横向溢出、主卡在视口内、`#result-finish-time` 仍为“未完赛”、底部倒计时行在视口内可见；截图 `phone-result-360x640.png`；恢复 390×844。
-20. **返回大厅**：点击前确认服务端仍为 finished（未到 10s 自动回大厅）；点击大屏 `#resultsResetBtn` → `#stage[data-phase=lobby]`、`#results` 关闭；两台手机均回到 lobby 视图并保持“小明/小红”、`#lobby-lane` #1/#2 赛道；服务端 lobby、round 不变、2 名玩家 id/lane 保留、数据归零（distance=0/finished=false/finishTimeMs=null/rank=0）；大屏 `#joinCount=2`、开始按钮可用、“开闸起跑”、下一轮提示为当前轮+1；1920×1080 适配；截图 `screen-lobby-after-return-1920x1080.png`、`phone-lobby-after-return-390x844.png`。
+1. 加入：独立 context 的“小明”（lane 0）与“小红”（lane 1）先后加入；服务端默认均为 tap；两台手机大厅均无旧控件、模式切换可用（tap 选中/shake 可用/未锁定）。
+2. 模式选择：小明点击已选中的 `#mode-tap` 为 no-op（无 state 广播、无 player:mode）；小红先启动合成 devicemotion 摇动泵（2 次/秒）再点击 `#mode-shake`：headless Chrome 158 暴露 `DeviceMotionEvent.requestPermission`（capability=permission）且自动授权，点击后进入摇一摇 → 服务端广播 B.mode=shake；手机 `#mode-shake[aria-pressed=true]`、`#lobby-mode-tag` 摇一摇加速、hint “已选择摇一摇…”、`#sense-panel[data-status=active]`、体感已就绪、chips 显示 连点/摇一摇；发出 `player:mode shake`。大屏 lobby 两位玩家：**.li-mode 连点/摇一摇、.li-freq-word 手速/摇速、.li-name 小明/小红**、二维码/人数正确；截图 `screen-lobby-players-1920x1080.png`、`phone-lobby-mode-390x844.png`。
+3. 开始：大屏 Enter → countdown；两台手机自动进入 race 视图并显示倒计时遮罩（数字 1–3）、姓名正确、`#mode-switch.is-locked` 且模式按钮禁用；随后 racing。
+4. 比赛输入：小明页面内 10Hz 连点泵（合成 PointerEvent 到 `#tap-left/#tap-right`，被测页面真实事件处理）；小红合成 devicemotion 摇动泵 2.5 次/秒（峰值 20 m/s²→回 0 重新武装，被测引擎真实 onMotion 处理）；4.2s 后：小明控制包约 20Hz、累计 events ≥30、瞬时速率约 10/s；小红 packets ≥50、累计 events ≥5、速率约 2.2–2.5/s；每包 events ≤12。服务端 tick：小明 rate>6.2（≤8.05）、speed>0.8、距离>25m；小红 rate 0.3–6.05、0.03<speed<0.8、距离 4–40m；两人 rank 1/2、均未冲线/finishTimeMs=null。
+5. 小明 tap 比赛 UI：`[data-mode=tap]`、`#race-mode` 连点、`#tap-left/#tap-right` 可见（390×844 与 360×640 均在视口内）、`#shake-zone` 隐藏、手速卡显示、`#race-tap-rate` 可见且显示约 8.0 次/秒（fullRate 封顶）、无可见 canvas、无旧控件/旧文案；截图 `phone-racing-tap-390x844.png`。
+6. 小红 shake 比赛 UI：`[data-mode=shake]`、`#race-mode` 摇一摇、连点区隐藏、摇一摇区可见、手速卡隐藏、体感卡/摇动区显示、`#race-tap-rate` 隐藏且为空、`#race-energy-num` 为空、无可见 canvas、比赛视图文本中**无 `次/秒`、无“手速/摇速/当前手速”**；`#shake-sub` 显示体感已开启、`#race-sense-btn` 隐藏；390×844 与 360×640 下摇摇区/体感卡在视口内；截图 `phone-racing-shake-390x844.png`、`phone-racing-shake-360x640.png`。
+7. 大屏 racing：`#stage[data-phase=racing]`、`#rcLabel` 比赛用时、LIVE、收尾横幅隐藏；2 张榜单卡片按昵称找到小明（连点/手速 8.0 次/秒 等）、小红（摇一摇/摇速 x.x 次/秒）；左侧赛道条模式与频率口径正确（tap→手速、shake→摇速）；1920×1080 与 1280×720 无溢出且标签/口径保持；截图 `screen-racing-1920x1080.png`、`screen-racing-1280x720.png`。
+8. 模式锁定（racing）：两台手机 `#mode-switch.is-locked`、`#mode-tap/#mode-shake` 禁用；点击禁用按钮不发 `player:mode`；A 页直发 `player:mode shake`、B 页直发 `player:mode tap` 均收到 MODE_LOCKED toast“比赛开始后不能切换加速方式”；服务端 mode 保持 tap/shake，比赛 UI 模式不变（`[data-mode]` 保持）。
+9. 首名冲线（小明）：服务端 closing state：A finished、`finishTimeMs` 为整数且约 22–27s（本轮约 24s）、rank 1、distance=200、rate=0；B 未冲线/finishTimeMs=null/rank 2、distance 20–195m（本轮约 93m）、rate>0；`phaseEndsAt` 为整数且 ≈ min(30s, 开赛+tA+5s)、≤30s 截止；closing 广播时刻≈tA；racing/closing 阶段 state 历史为空/均值峰值 0。小明手机：冲线遮罩显示（`#finish-overlay`）、`#finish-time`=fmtTime(tA)、`#finish-rank`=1、`#finish-sub` 含收尾/等待、`#timer-cap` 为收尾冲刺/已冲线、点击区 `.is-locked`；截图（过程证据）存 qa。小红手机：`#timer-cap` 收尾冲刺、收尾横幅显示、`#closing-left` 0–5.2s、底部提示含“最后机会/摇动”、无冲线遮罩、点击区未锁、无频率数字；收尾期间继续摇动（events 持续增加）；截图存 qa。
+10. 大屏收尾：`#stage[data-closing=true]`、`#rcLabel` 收尾冲刺、CLOSING、收尾横幅可见且秒数 0–5、`closingFirst` 含“首名：小明 · 冲线 mm:ss.cc”（与 tA 格式化一致）与未冲线选手提示；小明卡片“获胜/手速 0.0 次/秒/冲线时间”、小红卡片“收尾冲刺/距终点 xx.x m/摇速仍计数”；左侧赛道条 tag 获胜/收尾冲刺、无溢出；截图 `screen-closing-1920x1080.png`。
+11. 收尾到期 → finished：结束时刻在期望窗口到期时刻 −2..+300ms；A/B 历史/统计完整（长度 ≥20、首采样 t=1000、t 严格递增、rate 2 位小数≤满速、冲线者最后采样≤finishTimeMs 且≈、B 最后采样≈窗口结束 elapsed、均值/峰值保留 2 位小数、A 均值/峰值接近 8、B 均值/峰值合理范围内）；A finished rank1 200m mode tap；B finished=false/finishTimeMs=null/rank2 mode shake、distance > closing 时且 <195m（本轮约 103.8m）；所有 rate=0；结果期约 10s（9800–10010ms）。
+12. 大屏官方成绩：`#results.is-open`、aria-hidden=false、phase finished、rcLabel 官方成绩、FINAL、`#rcDigits`=fmtTime(tA)、`#resultsChip` “第 N 轮 · 2 名选手”、`#autoNextRound` ROUND N+1、`#autoNextSec` 1–10；领奖台：`#podium1` 小明（连点、`冲线 fmtTime(tA)`、`.po-rate` 均值/峰值=最终 state 的 toFixed(1)）、`#podium2` 小红（摇一摇、`未完赛 · 距离 xx.x m`、均值/峰值）、`#podium3` 虚位以待（暂无频率数据）；成绩单 8 行：前 2 行逐字段匹配（rank/name/mode/data-mode/均值峰值文案/lane/result/tag：小明冲线、小红未完赛），6 行 ghost；`#boardCount`“共 2 人 · 200M”；**`#rateChart`**：data-series-count=有采样玩家数=2、data-player-count=2、x-max=30000、data-all-zero=false、画布可见不隐藏、空态隐藏；`#rateChartNote` 含“连点 8 / 摇一摇 6 次/秒 = 100%”；图例 2 项：lane/mode/姓名/模式/`均值 x / 峰值 y 次/秒` 与最终 state 完全一致；**画布像素非空**（抽样不透明像素>500、亮色像素>80）；布局：领奖台不与走势图卡片重叠、走势图卡片不与成绩单重叠、canvas 在其卡片与 wrap 内、图例在 canvas 下方且在卡片内、各元素均在 1920×1080 视口内、无滚动条；1920×1080 截图；切 1280×720 后：无溢出、图例仍 2 项、series/player/empty 状态保持、卡片/成绩单/领奖台无重叠、截图 `screen-results-1280x720.png`；恢复 1920；无旧文案。
+13. 手机小明结果：`#rate-chart[data-mode=tap][data-point-count=服务端 rateHistory.length]`、`#rate-chart-title` 手速走势、`#rate-mode` 连点模式、均值/峰值文本 = state 值（手机展示取整规则）、画布可见且像素非空（opaque>1500、bright>150）、aria-label 手速走势图；hero data-finished=true/tier=gold、kicker PHOTO FINISH、标题冲线！、rank 1、name 小明、finishTime=fmtTime(tA)、成绩卡非 is-unfinished、距离 200.0/200、total 2、副标“冲线用时 … · 共 2 位骑手”、奖牌“冠军”；官方成绩 2 行（小明 is-me+is-finished 冲线、小红 is-unfinished 未完赛距离）；`#result-next-num` 0–10；结果页无需纵向滚动、无横向溢出、图表/卡片/底部倒计时在 390×844 视口内；无旧文案；截图 `phone-result-tap-finished-390x844.png`。
+14. 手机小红结果（未完赛）：`#rate-chart[data-mode=shake][data-point-count=服务端 rateHistory.length]`、标题 摇速走势、模式 摇一摇模式、均值/峰值文本匹配 state、画布可见且像素非空、aria-label 摇速走势图；hero data-finished=false/tier=none、kicker OFFICIAL RESULT、标题“第 2 名”、rank 2、name 小红、finishTime“未完赛”、成绩卡 is-unfinished、距离 = 最终 state 距离（1 位小数）、dist-total 200、total 2、副标“未完赛 · 距离 xx.x m”、无奖牌；2 行成绩（小明冲线、小红 is-me+is-unfinished）；底部倒计时 0–10、无需滚动、无横向溢出；无旧文案；截图 `phone-result-shake-unfinished-390x844.png`。
+15. 360×640 结果（小红）：无横向溢出、`data-point-count` 不变、标题/均值/峰值/模式保持、图表可见且像素非空、卡片与底部倒计时在视口内；截图 `phone-result-shake-360x640.png`；恢复 390×844。
+16. 返回大厅：点击前确认服务端仍 finished；点大屏 `#resultsResetBtn` → 服务端 lobby（round 保留、两位玩家 id/lane/mode 保留、历史/成绩清空）→ 两台手机回 lobby：小明 连点加速/tap 选中/切换解锁、小红 摇一摇加速/shake 选中/切换解锁（体感仍 active、hint 提示已选择摇一摇）、chips 显示连点/摇一摇、姓名/赛道保留；大屏 `#results` 关闭、joinCount 2、下轮提示 +1、赛道名前 2 与模式保留、无溢出；两台手机均无旧文案/无溢出；过程截图存 qa。
+
+### 4.3 频率走势图专项（协议 + 大屏 + 手机）
+
+| 层级 | 验证方式 | 结论 |
+|---|---|---|
+| 协议/服务端 | rateHistory 结构（{t,rate}、整数 t 严格递增、t=1000 首采样、2 位小数、rate≤modeFullRate）；冲线/结束时补采样与“冲线后不再采样”；用 rateHistory 重算加权均值/峰值与 avgRate/peakRate 差≤0.06；avg/peak 保留 2 位小数；全 0 数据为 0；非 finished 阶段历史为空/均值峰值 0；tick 无 rateHistory/avgRate/peakRate；finished state 携带真实历史；重连保留历史（比赛中 D、已冲线 A、finished 阶段 B） | 全部通过 |
+| 大屏 | `#rateChart` 绘制（Canvas 手绘，无外链库）：data-series-count = 有采样玩家数（2）、data-player-count=玩家数（2）、x-max=30000、data-all-zero=false、画布可见、空态隐藏；图例条数与内容（姓名/模式/均值/峰值次每秒）与最终 state 一致；画布像素非空；canvas 位于卡片内、图例位于 canvas 下方、卡片与领奖台/成绩单无重叠；1920×1080 与 1280×720 重新布局后保持一致；领奖台 `.po-telemetry`/成绩单 `.br-mode`+`.br-tele` 展示各模式原始均值/峰值；ghost 领奖台显示“暂无频率数据” | 全部通过 |
+| 手机 | 结果页 `#rate-chart` canvas：data-point-count=rateHistory 长度、data-mode 正确、aria-label/标题区分 手速走势/摇速走势、`#rate-mode` 连点模式/摇一摇模式、`#rate-avg`/`#rate-peak` 文本匹配 avgRate/peakRate、画布可见且像素非空；390×844 与 360×640 下图表/卡片/底部倒计时在视口内；tap 结果与 shake 未完赛结果均验证；shake 比赛视图无频率数字、无 canvas（tap 比赛视图也无图表）；y 轴刻度 tap=8 / shake=6 次/秒由画布绘制实现与截图校对（无 data 属性） | 全部通过 |
+
+一致性口径：大屏 `seriesCount = 有 rateHistory 的玩家数`、`playerCount = 玩家数`、`legend.length = 玩家数`；手机 `data-point-count = 对应玩家 state.rateHistory.length`；大屏均值/峰值按 `toFixed(1)` 展示、手机按 `Math.round(x*10)/10` 后 `toFixed(1)` 展示（实现差异，测试分别按各自规则断言）；两端数据均与最终 finished state 对齐。
 
 ---
 
-## 5. 发现的问题与修复
+## 5. 发现的问题与处理
 
-### 5.1 v0.1.1 最终验收结论
+### 5.1 v0.1.2 最终结论
 
-**最终全量验收未发现新的服务端/前端功能性 Bug（0 个）**；以下为本轮周期内 QA 提出并已由 Lead 修复的两项低优先级问题，以及 v0.0.0 遗留项的回归确认。
+**最终全量验收未发现需要修改的业务 Bug（0 个）**：protocol、大屏、手机端在真实 Chrome 下均按 v0.1.2 契约工作。以下为本轮 QA 测试自身的误报/阈值修正与已知观察，供 Lead 核对。
 
-| 编号 | 来源 / 严重性 | 问题与复现 | 处理结果 |
-|---|---|---|---|
-| FIX-01 | v0.1.1 protocol 阶段 QA 观察（低） | closing 阶段 `phaseEndsAt` 为小数毫秒：旧实现用 tick 内插值浮点 `firstFinishMs` 计算 `racingStartedAt + firstFinishMs + finishWindowMs`，实测 `closing.phaseEndsAt=1797476895631.1873`（整数截止为 1797476896733），而协议 §3 写明时间戳为服务端毫秒；closing tick 同样携带小数。客户端按数字倒计时不受影响 | Lead 已修复：`server.js` 中 `firstFinishAt = racingStartedAt + Math.round(firstFinishMs)`。QA 在 protocol 用例 06/10 增加 `Number.isInteger(phaseEndsAt)` 断言并最终全量通过；E2E 全流程同样断言 closing `phaseEndsAt` 为整数 |
-| FIX-02 | v0.1.1 protocol 阶段 QA 疑问（低，边界） | 截止 tick 内越线是否计入：旧 `gameLoop` 对整段 `dt` 执行物理与冲线判定后才检查 `now >= phaseEndsAt`，若玩家在 30s 截止或收尾窗口到期的同一 tick 内、插值冲线时刻晚于截止仍会被记为 finished | Lead 已修复：racing 物理只推进到 `Math.min(now, room.phaseEndsAt)`（`stepEnd`/`stepDt`），截止后越线不再算冲线。QA 已复核代码并回归全量测试通过（该毫秒级边界未单独构造确定性 E2E 复现） |
-| FIX-03 | v0.0.0 OBS-01（低，加固项） | 同一 WS 连接 `screen:hello` 后可再 `player:join` 同时拥有主持人权限与选手身份 | v0.1.1 `server.js` 已实现互斥；本轮 protocol 用例 02/09 回归：大屏连接 `player:join` → `BAD_MESSAGE`，玩家连接 `screen:hello` → `BAD_MESSAGE` |
-| FIX-04 | v0.0.0 OBS-02（低，文档） | 协议 §4.5 原写 `NAME_INVALID：昵称为空或超长`，与“超长截断”的实现/§6 不一致 | `docs/protocol.md` 已更新为“昵称为空或清洗控制字符/空白后为空（超长昵称按 Unicode 码点截断，不报错）”；本轮 protocol 与 E2E 按该契约验证 |
+### 5.2 本轮 QA 测试脚本的问题修正（非业务 Bug）
 
-### 5.2 本轮测试脚本自身的问题修正记录（非业务 Bug，供 Lead 核对）
-
-| 现象 | 根因（测试侧） | 修正 |
+| 现象 | 根因 | 修正 |
 |---|---|---|
-| 全流程“大厅点按蓄力测试”读数为 0→0 | 单次手动蓄力 +0.34，按 2.3/s 衰减约 0.15s 即归零；测试在点击后 220ms 才读 | 改为连点 3 次并在约 25ms 后读取，断言能量上升 |
-| E2E 用例 03 “手机大厅不应出现注入元素” 3≠0 | 选择器把大厅内合法的 SVG 图标计入 | 收窄为 `#view-lobby img/iframe/script` 与玩家列表内 svg，且昵称容器子元素数仍严格断言 0 |
-| 用例 01 countdown 时 `#rcLabel` 仍为“等待开赛” | `#rcLabel` 在 rAF 渲染循环中更新，`waitPhase` 返回时下一帧尚未执行 | 增加 `waitForFunction(#rcLabel==='倒计时')` 后再断言 |
-| 全流程“大屏榜首卡片应为小明”失败（`.lb-card` 第 1 个元素是小红） | `.lb-card` 的 DOM 顺序不是按名次实时重排的（名次反映在卡片内容/其它渲染中），按数组下标断言不成立 | 改为按昵称查找卡片并断言其内容（高手速/领先/落后/获胜等），不再依赖 DOM 下标 |
-| protocol 首轮 2 个 FAIL：未加入 `player:control` 返回 `NOT_JOINED` 被期望成 `BAD_MESSAGE`；racing 首个 tick 的 rank 被期望为 0 | 均为旧测试假设错误（`player:control` 是合法类型；协议规定 racing 阶段 rank 从第一个 tick 起即为实时名次） | 已在 protocol 测试中修正；v0.1.1 重写时保持正确契约 |
+| 首次全量 `npm test` 中 protocol-05 失败：tap 4 次/秒 速度 `max=0.667`（期望 ≤0.52） | 750ms 滑动窗口的正常量化：4 次/秒时窗口瞬时可能含 4 个事件 → raw=4/0.75=5.33 → 归一化 0.667，随后回落 3 事件→0.5；不是服务端 Bug（Lead 复核确认） | 均值判断保留并放宽至 0.5±0.06；瞬时上限放宽为 tap4 ≤0.72、shake3 ≤0.76；rate 均值容差 ±0.5；tap4 vs shake3 的配速对比全部基于均值/累计距离（不依赖瞬时峰值），归一化均差容差 0.055。复跑全量 15/15 |
+| 同次全量 protocol-10 失败：“收尾期应有持续 racing tick: 30”（阈值 >30） | 本用例 B 为 shake 6 次/秒，约在 A 冲线后 1.1–1.4s 即在收尾窗口内冲线 → 收尾期 racing tick 只有约 23–40 个（取决于 tick 粒度），>30 过紧 | 阈值改为 >12 并加注释；立即结束语义仍由“finished 时刻≈tB（−5..+250ms）”与“最后 racing tick→finished ≤200ms”严格断言 |
+| E2E 首轮用例 03 失败：输入 13 字后计数未到 13/12 | 测试误用了 16 个码点的昵称 | 改为精确 13 码点昵称（校验仍为 13/12 与“昵称最多 12 个字符”） |
+| E2E 首轮用例 02 失败：冲线遮罩出现后 `#timer-cap` 仍为“剩余时间” | `#timer-cap` 由 rAF 渲染循环更新，测试在下一帧前读取 | 增加 waitForFunction 等待 `#timer-cap` 为“收尾冲刺/已冲线”后再断言 |
+| E2E 首轮用例 03 抛 `screen.mark is not a function` | 对 Playwright `screen` 页面对象误用了 WS 客户端的 `.mark()` | 删除该行（无实际用途） |
+| E2E 用例 05 长按后按 Space 可能双重计数 | 长按后焦点留在按钮上，Space 触发按钮 click（detail=0 的辅助点击）再次计数 | 按键前 `document.activeElement.blur()`，并只对真实 pointerdown/键盘事件计数断言 |
+| E2E 用例 05 中 tap 键盘 rate 断言受 S 键耗时影响 | 先按 S（约 0.9s）再检查 tick，早先的 taps 已滑出 750ms 窗口 | 把服务端 rate 断言移到 S 键测试之前，再断言 S 不产生事件 |
+| E2E 首版两台手机放在同一 BrowserContext | 共享 localStorage（`shakeRush.*`）导致第二台手机自动恢复/顶号上一玩家，无法进入加入页 | 每台手机独立 context（E2E 三个用例的最终实现），隔离 localStorage |
+| protocol 调试首轮用例 06 抛 `lastTickSince is not defined` | 重写测试时漏定义小工具 | 补充 `lastTickSince(host, fromIdx)` |
+| protocol 用例 06 调试中 pre-closing state 计数不含 `screen:hello` 快照、D 掉线/重连导致广播数变化 | state 计数规则过于严格 | 改为语义断言：首名冲线前所有 state 均为 racing/closing=false/5 人，D 掉线 state 恰 1 次且存在重连 state |
+| protocol 用例 06 调试中 `screen:hello` 快照 / D 掉线重连使 `preStates` 数量变化 | 同上 | 已改用语义断言；无需固定数量 |
+| protocol 用例 05/10 等运行中其他阈值抖动 | Windows 计时器分辨率（30Hz tick 实际约 21–27Hz）、事件循环抖动、20Hz 驱动事件分桶 | 速率断言以均值为准并给足容差；所有等待用真实服务端时间；协议用例总耗时约 135–137s（在 3–4 分钟目标内） |
 
-以上均未修改任何业务代码；最终 `npm test` 一次通过（14/14）。
+### 5.3 已知观察 / 测试限制（非 Bug、无需改服务端/UI）
+
+- **每包 12 个 events 的钳制不可通过公开接口观测**：`12 / 0.75 = 16` 已超过 tap=8 / shake=6 的满速封顶，与不钳制结果一致。测试改为验证超大（99）/负数/非数字 events 均被安全处理、rate 始终≤满速且服务端不崩溃；若需精确覆盖钳制常量需服务端导出内部探针（未改 server.js）。
+- **非 lobby 阶段“无效 mode”的校验顺序**：服务端先校验 mode 合法再校验阶段，故非 lobby 发送无效 mode 返回 `BAD_MESSAGE`（而非 `MODE_LOCKED`）。协议未明确两条件同时成立时的优先级；测试分别单独覆盖：大厅无效 mode→BAD_MESSAGE；countdown/racing/finished 有效 mode→MODE_LOCKED。
+- **同 mode 的 `player:mode`** 为静默 no-op：不报错、不广播 state；测试按此实现断言（协议“成功切换时广播 state”）。
+- **手机结果页 y 轴上限**（tap=8、shake=6 次/秒）由绘制实现与截图比对确认，没有 data 属性；自动化已验证标题/模式/点数量/均值峰值文本/画布像素非空/布局。
+- **启动横幅文案**：QA protocol 阶段曾发现 `server.js` HTTP 模式提示里仍有 v0.1.1 的“手动蓄力加成”文案；Lead 已在 17:54 仅更新启动横幅（移除“手动蓄力/加成”等字样），协议逻辑未变，最终全量基于该版本通过。QA 测试断言 UI 字节/可见文本中无 `手动蓄力/按住/加成` 旧文案（大屏、手机加入/大厅/比赛/结果、隐藏元素与极少量 title/aria 亦检查）；`public/**` 中无旧玩法可见文案（仅内部变量名如 `raceTapRate`、`tapRateCache`、CSS 能量环类名等实现细节保留）。
+- **headless Chrome 158 的体感能力**：`DeviceMotionEvent.requestPermission` 存在且自动授权（capability=permission），与真机 iOS 弹窗不同；通过合成 `DeviceMotionEvent`（`acceleration` 峰值 20→0 重新武装）真实走被测引擎的 onMotion/onShake；权限被拒路径用 initScript mock `requestPermission → 'denied'`；HTTP/非安全上下文用真实局域网 IP 来源验证（`isSecureContext=false`）。
+- **E2E 的设备摇动节奏**：合成体感 2.5 次/秒（实测约 2.2–2.5 events/s），低于 shake 满速 6 次/秒；满速 shake 6/s 在 protocol 用例 05/06 中由真实 20Hz WS 驱动验证（均速约 0.945、rate≈5.64、finish≈25s）。
 
 ---
 
 ## 6. 已知无法自动验证项（需人工/真机/现场确认）
 
-1. **真机体感授权与摇一摇手感**：headless Chrome 无真实加速度计与 `DeviceMotionEvent`，无法验证 iOS 13+ 权限弹窗、Android 传感器权限、HTTPS 下的摇动阈值/增益/衰减体感。自动化用协议层直接注入 `shake`（覆盖 0.55 加成公式）与手机端 `#btn-charge` / 键盘 `S` 作为降级路径；真实摇动手感需真机彩排确认。
-2. **真实触屏与多点触控**：E2E 对 `#tap-left`/`#tap-right` 采用“真实鼠标点击（A 的前 3 次点击、B 的长按）+ 页面内 10Hz/2.5Hz 合成 `PointerEvent('pointerdown')` 派发到真实事件处理器”；未验证真实手机触屏的触摸延迟、双拇指同时点击、pointerId 复用、浏览器手势（双击缩放/下拉刷新）对点击区的影响。
-3. **操作系统级按键自动重复**：Playwright/CDP 的 `keyboard.down` 不产生系统级自动重复，E2E 通过页面内派发 10 次 `repeat=true` 的 `KeyboardEvent('keydown')` 覆盖 `if (e.repeat) return` 分支；真实键盘按住时的 OS 重复节奏未实测（逻辑等价）。
-4. **公网 HTTPS / 受信任证书 / 手机首次信任自签证书交互**：仅用临时 `CERT_DIR` 自签证书 + `rejectUnauthorized:false` 验证了 HTTPS 页面、join-info 与 wss 链路（protocol 用例 09）；E2E 在 HTTP 模式下运行（`NO_HTTPS=1`），未在浏览器里验证 HTTPS 页面与手机首次信任自签证书的界面流程，也未验证公网域名/CA 证书。
-5. **现场局域网与多真机并发**：真实 Wi-Fi/热点下的延迟丢包、二维码被真机摄像头扫描、8 台真机同时加入同场竞技、AP 隔离、手机锁屏/切后台/来电对 20Hz 控制、重连与收尾结算的影响。E2E 用 2 个真实手机页面 + WS 模拟玩家；8 人满员、限时 30 秒多人名次等由 protocol 用例以 WS 客户端覆盖。
-6. **赛马动画/体育转播包装的观感与性能**：`screen-horse.js` 的奔跑/冲线/庆祝动画、镜头跟随、粒子/彩带、WebAudio 合成音效与开关、震动反馈、全屏按钮、不同显示器/投屏缩放下的观感与 8 马 60fps 性能，截图与 DOM 断言不能替代人工走查。
-7. **移动浏览器兼容性**：iOS Safari / 微信内置浏览器 / 各 Android 厂商浏览器的 100vh、地址栏收缩、安全区、`touch-action`、页面可见性与焦点差异；自动化仅覆盖桌面 Chrome 的 390×844 / 360×640 移动视口仿真。
-8. **长时间稳定性**：多轮连续比赛（>2 轮）、数小时挂机、频繁重连/顶号/网络抖动的浸泡与压力测试；本轮覆盖关键分支与真实一整局。
-9. **未单独实测的边界**：首名冲线晚于 25s 时“收尾截止被 30s 总时限封顶”的情形未单独跑一局（protocol 用例 06/10 覆盖收尾窗口缩短与全员冲线立即结束，并断言 ≤30s 公式；无人冲线跑满 30 秒由用例 07 覆盖）；E2E 未等待 10 秒自动回大厅（用 `#resultsResetBtn` 提前返回，自动回大厅由 protocol 用例 06 实测）；新 E2E 未等待 8 台真实手机。
+1. **真机体感传感器与权限交互**：iOS 13+ `DeviceMotionEvent.requestPermission` 真实弹窗/拒绝后的再授权、Android 厂商浏览器传感器权限与无 HTTPS 时的行为、真实摇动阈值（8.5 m/s²）/回滞/115ms 冷却/重力低通在不同握持方式下的触发手感；自动化用合成 devicemotion + mock 权限 + 真实 LAN insecure 上下文模拟，不能替代真机。
+2. **真实触屏/多点触控**：E2E 用真实鼠标点击/长按（`#tap-left` 长按 780ms）+ 页面内合成 `PointerEvent`（10Hz 连点泵）驱动真实事件处理；未验证真机双拇指同时点击、触摸延迟、pointer capture/取消、浏览器下拉刷新/手势冲突、S 键在真机软键盘/外接键盘上的表现。
+3. **OS 级按键自动重复**：E2E 用真实 `keyboard.press` 单次与页面内合成 `KeyboardEvent`；协议/E2E 未依赖系统级自动重复（“长按不连发”由 pointerdown 设计保证）；真机按住屏幕的行为已由长按测试覆盖（鼠标等价），但未测某些移动浏览器的合成 click 差异。
+4. **公网 HTTPS / 受信任证书 / 手机自签信任流程**：E2E 在 HTTP 运行，并在局域网 HTTP 下验证 insecure；HTTPS 页面、wss、`secureJoin`、自签拒绝仅在 protocol 临时证书下验证；未验证真实手机首次信任自签证书的交互、公网 CA、iOS 对 wss 的证书要求。
+5. **真实摇动达到 shake 满速与配速体感**：5–6 次/秒的有效摇动次数、不同手机加速度计灵敏度、握持/口袋/桌面振动干扰、体力消耗与连点 8 次/秒的“体感难度相当”需现场真机彩排确认（协议已按 6 次/秒校准 shake fullRate 并验证归一化）。
+6. **现场局域网与多真机并发**：8 台真机同时入闸、8 匹马 60fps 渲染性能、Wi-Fi/热点延迟丢包、AP 隔离、二维码真机扫码、锁屏/切后台/来电对 20Hz 控制与断线重连/收尾结算的影响、多轮连续比赛与长时间浸泡。
+7. **大屏观感/音频/全屏/投屏**：赛马动画（screen-horse）、频率曲线在多曲线重叠时的观感、彩带、WebAudio 合成音效与开关、震动反馈、全屏按钮、不同分辨率/电视投屏下的可读性与性能；自动化只覆盖 DOM/布局/像素与 1920×1080、1280×720 截图。
+8. **移动浏览器兼容性**：iOS Safari / 微信内置浏览器 / Android 各浏览器的 100vh、安全区、`touch-action`、页面可见性与焦点差异；自动化仅覆盖桌面 Chrome 的 390×844 / 360×640 视口仿真（hasTouch/isMobile）。
+9. **走势图可读性/大屏 8 人重叠**：本轮 2 人曲线清晰；8 人同图（尤其多条相近节奏曲线/全 0 情况）的可读性未人工评审；空态（0 人/无采样）仅由代码路径与 ghost 文案验证，未单独构造无采样 finished 场景的浏览器用例（protocol 覆盖全 0 数据）。
 
 ---
 
-## 7. 截图清单（`test-results/final/`，共 22 张）
+## 7. 截图清单（`test-results/final/`，共 16 张）
 
-最终 `npm test` 生成的 22 张 PNG，全部为干净昵称（小明/小红/手机甲/小屏用户及模拟玩家名，无 XSS 测试名）。★ 为交付要求的核心截图。手机截图在 `deviceScaleFactor=2` 下输出（CSS 390×844 → 780×1688 px；CSS 360×640 → 720×1280 px），桌面截图为 1×。
+全部为干净昵称（小明/小红/手机甲/小屏用户，无 XSS 测试名）；v0.1.1 的 22 张旧图已清理。手机截图为 deviceScaleFactor=2 输出（CSS 390×844 → 780×1688 px；360×640 → 720×1280 px），大屏 1×。用例 02 使用“小明”“小红”，用例 03 使用“手机甲”“小屏用户”。
 
 | 文件 | 视口（像素） | 内容 | 用例 |
 |---|---|---|---|
-| `screen-lobby-players-1920x1080.png` ★ | 1920×1080 | 全流程大厅：小明/小红已入闸、二维码、开闸起跑按钮 | e2e-02 |
-| `screen-racing-1920x1080.png` ★ | 1920×1080 | 全流程比赛中：镜头跟随小明、左侧赛道实况（速度/手速）、底部实时榜单（小明领先/小红落后） | e2e-02 |
-| `screen-closing-1920x1080.png` ★ | 1920×1080 | 全流程收尾窗口：CLOSING、顶部“收尾冲刺/收尾剩余”、收尾横幅、冲线印章（小明 00:xx.xx）、小红“收尾冲刺” | e2e-02 |
-| `screen-results-1920x1080.png` ★ | 1920×1080 | 全流程官方成绩：领奖台（冠军小明“冲线 00:xx.xx”、亚军小红“未完赛 · 距离 xx.x m”、季军虚位以待）、完整榜单 2 人 + 6 虚位、自动返回大厅倒计时、返回大厅按钮 | e2e-02 |
-| `screen-racing-1280x720.png` ★ | 1280×720 | 全流程比赛中 1280×720 缩放适配 | e2e-02 |
-| `phone-join-390x844.png` ★ | 390×844（780×1688） | 加入页：已填“手机甲”，计数 3/12，加入按钮 | e2e-03 |
-| `phone-lobby-390x844.png` ★ | 390×844（780×1688） | 等待大厅（小明、#1 赛道、体感/点按蓄力测试、连点加速玩法） | e2e-02 |
-| `phone-racing-390x844.png` ★ | 390×844（780×1688） | 小明连点加速比赛中：第 1 名/共 2 人、约 30 km/h、手速约 8 次/秒、+1 连点反馈、已跑距离与 200 米进度 | e2e-02 |
-| `phone-finish-overlay-390x844.png` ★ | 390×844（780×1688） | 小明冲线遮罩：“冲线！00:xx.xx / 第 1 名 / 等待收尾 · 还剩 x 秒” | e2e-02 |
-| `phone-closing-390x844.png` ★ | 390×844（780×1688） | 小红收尾冲刺：计时区“收尾冲刺 3.x 秒”、收尾横幅“首名已冲线 · 最后机会”、底部“最后机会！继续连点冲线，仍按冲线时间排名” | e2e-02 |
-| `phone-result-finished-390x844.png` ★ | 390×844（780×1688） | 小明结果页（冲线者）：冲线！冠军、冲线成绩 00:xx.xx、200.0/200 米、共 2 人、榜单（小红“未完赛 · xx.x m”）、下一轮倒计时 | e2e-02 |
-| `phone-result-unfinished-390x844.png` ★ | 390×844（780×1688） | 小红结果页（未完赛）：“第 2 名”、“未完赛 · 距离 xx.x m”、冲线成绩“未完赛”、距离 <200、榜单 | e2e-02 |
-| `phone-racing-360x640.png` ★ | 360×640（720×1280） | 360×640 比赛中（小红低频连点，左右点击区、HUD、进度均无溢出） | e2e-02 |
-| `phone-result-360x640.png` ★ | 360×640（720×1280） | 360×640 未完赛结果页（主卡、数据、榜单与底部倒计时均在视口内） | e2e-02 |
-| `screen-lobby-players-1920x1080-t1.png` | 1920×1080 | 用例 01：3 名 WS 模拟玩家（追风少年/赤兔骑士/夜场黑马）大厅 | e2e-01 |
-| `screen-racing-1920x1080-t1.png` | 1920×1080 | 用例 01：3 名模拟玩家比赛中（Enter 开始） | e2e-01 |
-| `screen-racing-1280x720-t1.png` | 1280×720 | 用例 01：1280×720 比赛中 | e2e-01 |
-| `screen-lobby-1280x720.png` | 1280×720 | 用例 01：按 R 返回大厅后的 1280×720 大厅（玩家保留、下一轮第 02 轮） | e2e-01 |
-| `screen-lobby-after-return-1920x1080.png` | 1920×1080 | 全流程结果页点击“返回大厅”后的大屏 | e2e-02 |
-| `phone-join-360x640.png` | 360×640（720×1280） | 360×640 加入页（已填“小屏用户”） | e2e-03 |
-| `phone-lobby-360x640.png` | 360×640（720×1280） | 360×640 等待大厅（小屏用户、#2 赛道） | e2e-03 |
-| `phone-lobby-after-return-390x844.png` | 390×844（780×1688） | 全流程返回大厅后手机仍留在等待大厅（小明） | e2e-02 |
+| `screen-lobby-players-1920x1080.png` ★ | 1920×1080 | 大厅（混合模式）：小明（连点）、小红（摇一摇加速已选/体感已就绪）入闸；二维码/加入地址；赛道条模式标签（连点/摇一摇）与手速/摇速口径 | e2e-02 |
+| `screen-racing-1920x1080.png` ★ | 1920×1080 | racing：小明（连点 8.0 次/秒）领先、小红（摇一摇摇速约 2.7 次/秒）落后；左侧赛道实况与底部实时榜单均显示模式标签与频率口径；LIVE、比赛计时 | e2e-02 |
+| `screen-racing-1280x720.png` ★ | 1280×720 | 1280×720 racing 缩放适配（标签/频率口径/两卡/赛道 8 行完整） | e2e-02 |
+| `screen-closing-1920x1080.png` ★ | 1920×1080 | 收尾窗口：CLOSING、收尾横幅（首名小明冲线时间+剩余秒数）、小明“获胜/手速 0.0/冲线时间”、小红“收尾冲刺/摇速仍计数/距终点”、冲线印章 | e2e-02 |
+| `screen-results-1920x1080.png` ★ | 1920×1080 | 官方成绩：领奖台（小明冠军、小红亚军“未完赛 · 距离 103.8 m”、季军虚位以待），各含模式标签与均值/峰值；完整榜单 2 真人 + 6 虚位；**频率走势对比图 + 图例**（连点/摇一摇、均值/峰值次每秒）；自动返回大厅倒计时/返回大厅 | e2e-02 |
+| `screen-results-1280x720.png` ★ | 1280×720 | 1280×720 官方成绩：领奖台/完整榜单/走势图与图例适配、无重叠/无滚动 | e2e-02 |
+| `phone-lobby-mode-390x844.png` ★ | 390×844（780×1688） | 手机大厅（模式选择）：小红选择“摇一摇加速”，体感就绪；已就位骑手列表显示模式标签（小明 连点 / 小红 摇一摇） | e2e-02 |
+| `phone-racing-tap-390x844.png` ★ | 390×844（780×1688） | 小明（tap）比赛中：第 1 名、31 km/h、当前手速 8.0 次/秒、左/右连点加速区、进度 32.9/200 m | e2e-02 |
+| `phone-racing-shake-390x844.png` ★ | 390×844（780×1688） | 小红（shake）比赛中：摇一摇操作区（无连点区、无手速数字/走势图）、体感已开启、速度约 13 km/h、进度 14.5/200 m | e2e-02 |
+| `phone-racing-shake-360x640.png` ★ | 360×640（720×1280） | 360×640 shake 比赛中：布局无横向溢出、摇一摇区完整、无频率数字 | e2e-02 |
+| `phone-result-tap-finished-390x844.png` ★ | 390×844（780×1688） | 小明结果（冲线）：冲线！冠军、00:24.06、200.0/200 米；**手速走势图**（y 上限 8 次/秒，均值 8.0/峰值 8.0）；官方成绩 2 行；下一轮倒计时 | e2e-02 |
+| `phone-result-shake-unfinished-390x844.png` ★ | 390×844（780×1688） | 小红结果（shake 未完赛）：“第 2 名”、未完赛 · 距离 103.8 m、冲线成绩“未完赛”；**摇速走势图**（y 上限 6 次/秒，均值 2.6/峰值 2.7）；榜单（小明冲线 00:24.06 / 小红未完赛 103.8 m） | e2e-02 |
+| `phone-result-shake-360x640.png` ★ | 360×640（720×1280） | 360×640 shake 未完赛结果：摇速走势图可见、底部倒计时在视口内、无横向溢出 | e2e-02 |
+| `phone-join-390x844.png` | 390×844（780×1688） | 加入页：已填“手机甲”，计数 3/12，加入按钮 | e2e-03 |
+| `phone-join-360x640.png` | 360×640（720×1280） | 360×640 加入页：已填“小屏用户” | e2e-03 |
+| `phone-lobby-360x640.png` | 360×640（720×1280） | 360×640 等待大厅：手机甲（#1）/小屏用户（#2）、模式选择、体感检测、退出按钮均在视口内 | e2e-03 |
 
-另行保存的证据（不在 final，避免 XSS 测试名进入最终截图）：`test-results/qa/xss-lobby-text-1920x1080.png`、`test-results/qa/xss-lobby-text-390x844.png` —— 截断后的 `<img src=x o` 昵称在大屏与手机端均以纯文本显示、无注入元素。
+★ = Lead 交付要求中的核心截图。
+
+**过程/证据截图（`test-results/qa/`，不进入 final）**：
+
+- `xss-lobby-text-1920x1080.png`、`xss-lobby-text-390x844.png`：截断后的 `<img src=x o` 昵称在大屏赛道条与手机玩家列表中均以纯文本显示、无注入元素。
+- `phone-insecure-lobby-390x844.png`：局域网 HTTP 来源大厅——`#mode-shake` 禁用、两处“不支持体感…改用 HTTPS 地址”提示、连点仍选中。
+- `phone-permission-denied-lobby-390x844.png`：模拟权限拒绝后 toast/提示/“重新授权”按钮、保持连点。
+- `phone-finish-overlay-tap-390x844.png`：小明冲线遮罩（冲线 00:24.xx、第 1 名、等待收尾）。
+- `phone-closing-shake-390x844.png`：小红收尾窗口（计时区“收尾冲刺”、首名已冲线横幅、“最后机会”提示、无频率数字）。
+- `screen-lobby-after-return-1920x1080.png`、`phone-lobby-after-return-390x844.png`：点击“返回大厅”后大屏/手机保留已加入与 mode（小红仍选中摇一摇）。
 
 ---
 
 ## 8. 其他说明
 
-- 最终产物（日志、22 张截图、`last-summary.json`）全部来自 2026-12-17 的 `npm test` 全量运行；运行前已清空 `test-results/final/` 与 `test-results/qa/` 的旧版本文件，中间调试日志/探针已清理。
-- 单次全量耗时 205.5 秒（protocol ≈ 143 秒 + e2e ≈ 63 秒），在 3–4 分钟目标内；耗时大头是真实等待：3 秒倒计时、A 约 24s 真实冲线、5 秒收尾窗口、10 秒取消/自动回大厅验证、6 秒掉线宽限、30 秒无人冲线/限时局、全员冲线局。
-- 手机连点泵与 `__wsSent` 插桩均为测试侧仅在浏览器页面内注入的探针（不修改应用代码）：前者向真实 `#tap-left`/`#tap-right` 派发 `pointerdown`，后者包装 `WebSocket.prototype.send` 统计真实发出的 `player:control.taps`；页面主流程、渲染与 WS 通信均由被测代码真实执行。
-- 若宿主负载极高或系统计时器分辨率变化，个别时序断言仍可能抖动；阈值均留有余量（速度目标 ±0.045/±0.05、收尾与结束时刻 +300ms、reload ≤6s、自动回大厅 9.5–10.9s 等）。建议复测直接执行 `npm test`。
+- 最终产物全部来自 2026-12-17 18:05–18:09 的 `npm test` 全量运行；运行前已清空 `test-results/final/` 与旧版 QA 文件；中间探针/调试日志已清理。`npm-test.log` 与 `e2e-v012-standalone.log` 已转码为 UTF-8；`protocol.log`/`e2e.log`/`last-summary.json` 由 run-all 直接输出（UTF-8）。
+- 耗时：protocol ≈ 137s（主要是真实等待：3s 倒计时、3 次 24–30s 实跑、2 次 10s 结果期、6s 掉线宽限、30s 无人冲线/全员冲线等）+ e2e ≈ 78s（3s 倒计时 + 约 29s 完整混合一局 + 截图/断言）；合计 215.1s（3 分 35 秒），在 4–5 分钟预算内。
+- 单机并发说明：E2E 的 5 个用例串行；每个用例结束时关闭浏览器 context（触发 lobby 移除/停止绘图）；`forceLobby()` 在每个用例开始时将房间强制归位到 lobby（清理前一用例可能残留的状态）。
+- 测试侧插桩：手机页面仅注入 `WebSocket.prototype.send` 统计（记录实际发出的 player:control events 与 player:mode）、页面内连点泵（合成 PointerEvent 派发到真实 `#tap-left/#tap-right`）、合成 devicemotion 摇动泵（`acceleration` 峰值 20→0）、键盘泵/真实 Playwright 键盘；不修改应用代码与 public/**。
+- 可选复核：`node tests/e2e.test.mjs`（约 76–78s）；`node tests/protocol.test.mjs`（约 135–137s）；`npm test`（约 215s）。若宿主负载极高，`tap4/s` 的瞬时量化尖峰（0.667）已放宽上限；均值判定仍代表真实配速。
+- **不修改范围确认**：本轮 QA 仅改动 `tests/protocol.test.mjs`、`tests/e2e.test.mjs`、`docs/qa-report.md`、`test-results/**`；`tests/helpers/**`、`tests/run-all.mjs`、`server.js`、`public/**`、`README.md`、`package.json` 均未改动；未执行 git commit/push。
 
 ---
 
-## 附录：v0.0.0 验收历史（2026-12-16）
+## 附录 A：v0.1.1 验收历史（2026-12-17 11:22–11:26）
 
-- v0.0.0（按住加速按钮 + 摇一摇按钮模式，80 米/30 秒）由同一 QA 子代理完成全量验收：`npm test` 14/14 通过（protocol 10 + e2e 4，0 失败，约 167.8 秒）；当时截图 18 张（`#pad-accel`/`#pad-charge` 操作界面）。
-- 当时发现并报告：OBS-01 大屏连接可同时 `player:join`（角色未互斥，低）；OBS-02 `docs/protocol.md` §4.5 的 `NAME_INVALID` 描述与超长截断行为不一致（文档，低）。两项随后由 Lead 修复（见 FIX-03/FIX-04）。
-- v0.1.1 起玩法彻底改为连点加速（`#tap-left`/`#tap-right`）+ 摇一摇/手动蓄力加成 + 200 米混合结算；旧的 `#pad-accel`/`#pad-charge`/按住加速断言与旧截图已全部废弃并替换。本报告正文为 v0.1.1 的最终验收结果。
+- v0.1.1（连点加速为主 + 摇一摇/手动蓄力加成、200 米混合结算、22 张 final 截图）由同一 QA 子代理完成全量验收：`npm test` 14/14 通过（protocol 10 + e2e 4），总耗时 205.5 秒，退出码 0。
+- v0.1.1 期间 QA 提出并已由 Lead 修复的两项低优先级问题：① closing `phaseEndsAt` 小数毫秒（改为 `Math.round` 整数毫秒）；② 截止 tick 内物理越界（racing 物理只推进到 `min(now, phaseEndsAt)`，截止后越线不再算冲线）。protocol 用例 06/10 增加整数毫秒断言并通过。
+- v0.0.0 遗留的 OBS-01（角色互斥）/OBS-02（NAME_INVALID 文档）在 v0.1.1 回归确认修复。v0.1.1 的旧 E2E 断言（`#pad-accel/#pad-charge`、`#btn-charge` 手动蓄力、摇一摇加成）与旧截图均已在 v0.1.2 废弃并替换。v0.1.1 的 22 张 final 截图在本轮前已清理。
+
+## 附录 B：v0.0.0 验收历史（2026-12-16 17:06–17:14）
+
+- v0.0.0（按住加速按钮 + 摇一摇按钮模式、80 米/30 秒、18 张截图）全量验收：`npm test` 14/14 通过（protocol 10 + e2e 4，0 失败，约 167.8 秒）。
+- 当时发现 OBS-01（大屏连接可同时 `player:join`）与 OBS-02（`docs/protocol.md` NAME_INVALID 描述与超长截断不一致）两项低优先级问题，均由 Lead 修复；v0.1.1 起玩法改为连点加速，v0.1.2 起彻底改为连点/摇一摇二选一与结算走势图；本报告正文为 v0.1.2 最终验收结果。

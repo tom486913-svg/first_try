@@ -1,4 +1,5 @@
-/* Shake Rush 大屏端 v0.1.1 · 主程序：网络 / 状态机 / 转播 UI（赛道信息条、实时榜单、收尾窗口、官方成绩）/ 主持人控制 / 渲染调度 */
+/* Shake Rush 大屏端 v0.1.2 · 主程序：网络 / 状态机 / 转播 UI（赛道信息条、实时榜单、收尾窗口、官方成绩、频率走势）/ 主持人控制 / 渲染调度
+ * v0.1.2：连点 / 摇一摇二选一（mode + rate，不再有 tapRate / shake / 加成）；结算页新增频率走势对比图（#rateChart）。 */
 (function () {
   'use strict';
 
@@ -9,7 +10,7 @@
     room: 'MAIN', maxPlayers: 8, maxNameLength: 12,
     laneColors: ['#FF6A3D', '#2ED9FF', '#FFD84D', '#8BFF5A', '#B38CFF', '#FF7EC8', '#FFA53D', '#5B8CFF'],
     tickRate: 30, countdownMs: 3000, raceDurationMs: 30000, raceDistanceM: 200, finishWindowMs: 5000, resultMs: 10000,
-    maxSpeedMps: 8.5, tapRateCap: 8, tapWindowMs: 750, shakeBonusFactor: 0.55,
+    maxSpeedMps: 8.5, rateWindowMs: 750, modeFullRates: { tap: 8, shake: 6 },
   };
 
   // ===================== 小工具 =====================
@@ -60,6 +61,27 @@
     return '未完赛 · ' + clamp(Number(p.distance) || 0, 0, 1e6).toFixed(1) + ' m';
   }
   function fmtKmh(speedNorm, cfg) { return (clamp(Number(speedNorm) || 0, 0, 1.2) * cfg.maxSpeedMps * 3.6).toFixed(1); }
+  // ---------- v0.1.2 模式工具（tap=连点 / shake=摇一摇，二选一） ----------
+  function normMode(mode) { return mode === 'shake' ? 'shake' : 'tap'; }
+  function modeLabel(mode) { return normMode(mode) === 'shake' ? '摇一摇' : '连点'; }
+  function rateWord(mode) { return normMode(mode) === 'shake' ? '摇速' : '手速'; }
+  function fullRateOf(mode, cfg) {
+    const fr = (cfg || app.config).modeFullRates || {};
+    const v = Number(normMode(mode) === 'shake' ? fr.shake : fr.tap);
+    return Number.isFinite(v) && v > 0 ? v : (mode === 'shake' ? 6 : 8);
+  }
+  function makeModeTag(mode, extraCls) {
+    const m = normMode(mode);
+    const tag = el('span', 'mode-tag' + (extraCls ? ' ' + extraCls : ''), modeLabel(m));
+    tag.dataset.mode = m;
+    return tag;
+  }
+  /** 频率文案：手速 x.x 次/秒（tap）/ 摇速 x.x 次/秒（shake） */
+  function freqText(p) { return rateWord(p.mode) + ' ' + (Number(p.rate) || 0).toFixed(1) + ' 次/秒'; }
+  /** 结算频率统计文案：均值 x.x / 峰值 x.x 次/秒 */
+  function rateStatsText(p) {
+    return '均值 ' + (Number(p.avgRate) || 0).toFixed(1) + ' / 峰值 ' + (Number(p.peakRate) || 0).toFixed(1) + ' 次/秒';
+  }
 
   // ===================== DOM 引用 =====================
   const dom = {
@@ -82,6 +104,7 @@
     podium1: byId('podium1'), podium2: byId('podium2'), podium3: byId('podium3'), boardCount: byId('boardCount'), boardList: byId('boardList'),
     autoNextSec: byId('autoNextSec'), autoNextBar: byId('autoNextBar'), autoNextRound: byId('autoNextRound'), resultsResetBtn: byId('resultsResetBtn'),
     tickerRound: byId('tickerRound'), tickerRound2: byId('tickerRound2'), tplCrown: byId('tplCrown'), fxCanvas: byId('fxCanvas'),
+    telemetryCard: byId('telemetryCard'), rateChartWrap: byId('rateChartWrap'), rateChart: byId('rateChart'), rateChartLegend: byId('rateChartLegend'), rateChartEmpty: byId('rateChartEmpty'), rateChartNote: byId('rateChartNote'),
   };
 
   // ===================== 运行状态 =====================
@@ -95,7 +118,7 @@
     lastTickTime: -Infinity, lastStateTime: -Infinity,
     timer: { endsAt: 0, totalMs: 1, remMs: 0 },
     elapsedMs: 0, elapsedStamp: 0, lastClosingSec: -1, lastCdDigit: 0, cdLightsOn: -1,
-    results: { open: false, signature: '', avatars: [], lastSec: -1 },
+    results: { open: false, signature: '', avatars: [], lastSec: -1, chartList: null },
     startPending: false, startPendingTimer: 0, resetPending: false, resetPendingTimer: 0, hostMsgTimer: 0,
     finishStampTimer: 0, goTimer: 0,
     soundOn: false, timeSec: 0, lastFrame: 0, uiAcc: 0, miniAcc: 0, avatarAcc: 0, hoofAcc: 0,
@@ -114,8 +137,8 @@
       room: DEFAULT_CONFIG.room, maxPlayers: DEFAULT_CONFIG.maxPlayers, maxNameLength: DEFAULT_CONFIG.maxNameLength,
       laneColors: DEFAULT_CONFIG.laneColors.slice(), tickRate: DEFAULT_CONFIG.tickRate, countdownMs: DEFAULT_CONFIG.countdownMs,
       raceDurationMs: DEFAULT_CONFIG.raceDurationMs, raceDistanceM: DEFAULT_CONFIG.raceDistanceM, finishWindowMs: DEFAULT_CONFIG.finishWindowMs,
-      resultMs: DEFAULT_CONFIG.resultMs, maxSpeedMps: DEFAULT_CONFIG.maxSpeedMps, tapRateCap: DEFAULT_CONFIG.tapRateCap,
-      tapWindowMs: DEFAULT_CONFIG.tapWindowMs, shakeBonusFactor: DEFAULT_CONFIG.shakeBonusFactor,
+      resultMs: DEFAULT_CONFIG.resultMs, maxSpeedMps: DEFAULT_CONFIG.maxSpeedMps, rateWindowMs: DEFAULT_CONFIG.rateWindowMs,
+      modeFullRates: { tap: DEFAULT_CONFIG.modeFullRates.tap, shake: DEFAULT_CONFIG.modeFullRates.shake },
     };
     if (!raw || typeof raw !== 'object') return c;
     if (typeof raw.room === 'string' && raw.room) c.room = raw.room;
@@ -123,7 +146,12 @@
     num('maxPlayers', 1, 8); num('maxNameLength', 1, 32); num('tickRate', 1, 120);
     num('countdownMs', 500, 30000); num('raceDurationMs', 3000, 600000); num('raceDistanceM', 10, 100000);
     num('finishWindowMs', 0, 60000); num('resultMs', 1000, 120000); num('maxSpeedMps', 0.1, 100);
-    num('tapRateCap', 0.5, 30); num('tapWindowMs', 100, 5000); num('shakeBonusFactor', 0, 2);
+    num('rateWindowMs', 100, 5000);
+    if (raw.modeFullRates && typeof raw.modeFullRates === 'object') {
+      const mt = Number(raw.modeFullRates.tap), ms = Number(raw.modeFullRates.shake);
+      if (Number.isFinite(mt) && mt > 0) c.modeFullRates.tap = clamp(mt, 0.5, 30);
+      if (Number.isFinite(ms) && ms > 0) c.modeFullRates.shake = clamp(ms, 0.5, 30);
+    }
     if (Array.isArray(raw.laneColors)) {
       for (let i = 0; i < LANE_COUNT; i += 1) {
         const v = raw.laneColors[i];
@@ -153,6 +181,20 @@
         const ft = Number(raw.finishTimeMs);
         finishTimeMs = Number.isFinite(ft) ? Math.max(0, Math.round(ft)) : null;
       }
+      const mode = normMode(raw.mode);
+      const full = fullRateOf(mode, cfg);
+      // v0.1.2：rateHistory / avgRate / peakRate 仅在 finished 阶段由服务端给出真实数据
+      const rateHistory = [];
+      if (Array.isArray(raw.rateHistory)) {
+        for (const s of raw.rateHistory) {
+          if (!s || typeof s !== 'object') continue;
+          const t = Number(s.t), r = Number(s.rate);
+          if (!Number.isFinite(t) || !Number.isFinite(r)) continue;
+          rateHistory.push({ t: clamp(t, 0, 1e7), rate: clamp(r, 0, full) });
+          if (rateHistory.length >= 128) break;
+        }
+        rateHistory.sort((a, b) => a.t - b.t);
+      }
       out.push({
         id,
         name: typeof raw.name === 'string' && raw.name ? raw.name : '选手',
@@ -160,10 +202,13 @@
         connected: raw.connected !== false,
         distance: clamp(Number(raw.distance) || 0, 0, cfg.raceDistanceM),
         speed: clamp(Number(raw.speed) || 0, 0, 2),
+        mode,
+        rate: clamp(Number(raw.rate) || 0, 0, full),
         finished, finishTimeMs,
         rank: Number.isFinite(Number(raw.rank)) ? Math.max(0, Math.floor(Number(raw.rank))) : 0,
-        tapRate: clamp(Number(raw.tapRate) || 0, 0, cfg.tapRateCap),
-        shake: clamp(Number(raw.shake) || 0, 0, 1),
+        rateHistory,
+        avgRate: clamp(Number(raw.avgRate) || 0, 0, full),
+        peakRate: clamp(Number(raw.peakRate) || 0, 0, full),
         _fxDone: false,
       });
     }
@@ -183,6 +228,7 @@
     if (track) track.setQuality(app.pixelQuality);
     if (confetti) confetti.resize(clamp(dpr * k, 1, 1.5));
     measureLb();
+    if (app.results.open && Array.isArray(app.results.chartList)) drawRateChart(app.results.chartList);
   }
   function measureLb() {
     const w = dom.lbView.clientWidth || 1642;
@@ -210,14 +256,19 @@
       const main = el('div', 'li-main');
       const top = el('div', 'li-top');
       const name = el('span', 'li-name', '待定');
+      const modeEl = el('span', 'mode-tag li-mode', '连点');
+      modeEl.dataset.mode = 'tap';
+      modeEl.hidden = true;
       const tag = el('span', 'li-tag', '虚位以待');
-      top.append(name, tag);
+      top.append(name, modeEl, tag);
       const sub = el('div', 'li-sub');
       const speed = el('span', 'li-speed', '0.0');
       speed.append(el('small', '', 'km/h'));
-      const tap = el('span', 'li-tap', '手速 ');
+      const tap = el('span', 'li-tap');
+      const tapWord = el('span', 'li-freq-word', '手速');
       const tapB = el('b', '', '0.0');
-      tap.append(tapB);
+      const tapUnit = el('small', 'li-freq-unit', '次/秒');
+      tap.append(tapWord, document.createTextNode(' '), tapB, document.createTextNode(' '), tapUnit);
       const result = el('span', 'li-result', '');
       result.hidden = true;
       sub.append(speed, tap, result);
@@ -229,8 +280,8 @@
       root.append(no, main, rank, bar);
       dom.laneInfos.append(root);
       lane.dom = {
-        root, no, name, tag, speed, speedNum: speed.firstChild, tap, tapB, result, rank, barFill,
-        cache: { name: null, tag: null, tagKind: null, rank: null, scale: -1, speed: null, tap: null, result: null, resultCls: null, hidden: null, cls: null },
+        root, no, name, modeEl, tag, speed, speedNum: speed.firstChild, tap, tapWord, tapB, result, rank, barFill,
+        cache: { name: null, mode: null, tag: null, tagKind: null, rank: null, scale: -1, speed: null, tap: null, tapWord: null, result: null, resultCls: null, hidden: null, cls: null },
       };
       setColorVars(root, app.config.laneColors[i]);
     }
@@ -255,6 +306,26 @@
       d.name.textContent = '待定';
       d.name.style.fontSize = '14.5px';
     }
+  }
+
+  /** 模式小标签（连点 / 摇一摇）：空位隐藏 */
+  function setLaneMode(d, mode) {
+    const m = normMode(mode);
+    if (d.cache.mode !== m) {
+      d.cache.mode = m;
+      d.modeEl.hidden = false;
+      d.modeEl.dataset.mode = m;
+      d.modeEl.textContent = modeLabel(m);
+    }
+    if (d.cache.tapWord !== m) {
+      d.cache.tapWord = m;
+      d.tapWord.textContent = rateWord(m);
+    }
+  }
+  function clearLaneMode(d) {
+    if (d.cache.mode === null) return;
+    d.cache.mode = null;
+    d.modeEl.hidden = true;
   }
 
   function setLaneSub(d, mode) {
@@ -319,6 +390,7 @@
       if (!d) continue;
       const p = lane.player;
       if (!p) {
+        clearLaneMode(d);
         setLaneTag(d, phase === 'lobby' ? '虚位以待' : '空位', null);
         setLaneResult(d, phase === 'lobby' ? '' : '—', 'is-out');
         setLaneSub(d, phase === 'lobby' ? 'empty' : 'note');
@@ -331,6 +403,7 @@
       const offline = p.connected === false;
       const finished = p.finished === true;
       const raceMode = phase === 'racing' || phase === 'finished';
+      setLaneMode(d, p.mode);
       const showRank = (phase === 'lobby' || phase === 'countdown') ? 0 : rank;
       if (d.cache.rank !== showRank) {
         d.cache.rank = showRank;
@@ -371,7 +444,7 @@
           setLaneTag(d, closing ? '收尾冲刺' : '比赛中', closing ? 'closing' : 'live');
           const s = fmtKmh(lane.v.speed, cfg);
           if (d.cache.speed !== s) { d.cache.speed = s; d.speedNum.textContent = s; }
-          const t = (Number(p.tapRate) || 0).toFixed(1);
+          const t = (Number(p.rate) || 0).toFixed(1);
           if (d.cache.tap !== t) { d.cache.tap = t; d.tapB.textContent = t; }
           setLaneSub(d, 'live');
         }
@@ -514,9 +587,13 @@
     const inner = el('div', 'lbc-inner');
     const top = el('div', 'lbc-top');
     const rank = el('span', 'lbc-rank', '–');
+    const chips = el('div', 'lbc-chips');
+    const modeEl = el('span', 'mode-tag lbc-mode', '连点');
+    modeEl.dataset.mode = 'tap';
     const state = el('span', 'lbc-state', '待发');
     state.dataset.state = 'ready';
-    top.append(rank, state);
+    chips.append(modeEl, state);
+    top.append(rank, chips);
     const nameRow = el('div', 'lbc-name-row');
     const dot = el('i', 'lbc-dot');
     const name = el('span', 'lbc-name', '选手');
@@ -526,9 +603,11 @@
     const speed = el('span', 'lbc-speed');
     const speedB = el('b', '', '0.0');
     speed.append(speedB, el('small', '', 'km/h'));
-    const tap = el('span', 'lbc-tap', '手速');
+    const tap = el('span', 'lbc-tap');
+    const tapWord = el('span', 'lbc-freq-word', '手速');
     const tapB = el('b', '', '0.0');
-    tap.append(tapB);
+    const tapUnit = el('small', 'lbc-freq-unit', '次/秒');
+    tap.append(tapWord, document.createTextNode(' '), tapB, document.createTextNode(' '), tapUnit);
     speedRow.append(speed, tap);
     const meter = el('div', 'lbc-meter');
     const meterFill = el('i');
@@ -544,8 +623,8 @@
     const wm = el('span', 'lbc-wm', pad2(p.lane + 1));
     root.append(inner, wm);
     return {
-      root, rankEl: rank, stateEl: state, nameEl: name, laneEl: lane, speedB, tapB, meterFill, distB, footEl: foot,
-      name: '', color: '', lane: -1, id: p.id, cache: { slot: -1, rank: null, state: null, stateText: null, speed: null, tap: null, scale: -1, dist: null, foot: null, footCls: null, offline: null, stateKind: null },
+      root, rankEl: rank, stateEl: state, modeEl, nameEl: name, laneEl: lane, speedB, tapWord, tapB, meterFill, distB, footEl: foot,
+      name: '', color: '', lane: -1, id: p.id, cache: { slot: -1, rank: null, state: null, stateText: null, mode: null, tapWord: null, speed: null, tap: null, scale: -1, dist: null, foot: null, footCls: null, offline: null, stateKind: null },
     };
   }
 
@@ -606,6 +685,10 @@
       const offline = p.connected === false;
       if (c.offline !== offline) { c.offline = offline; rec.root.classList.toggle('is-offline', offline); }
       const finished = p.finished === true;
+      // 模式章与频率口径（连点→手速 / 摇一摇→摇速）
+      const mode = normMode(p.mode);
+      if (c.mode !== mode) { c.mode = mode; rec.modeEl.dataset.mode = mode; rec.modeEl.textContent = modeLabel(mode); }
+      if (c.tapWord !== mode) { c.tapWord = mode; rec.tapWord.textContent = rateWord(mode); }
       // 状态章
       let st, stText;
       if (phase === 'countdown') { st = 'ready'; stText = '待发'; }
@@ -615,7 +698,7 @@
         else if (closing) { st = 'closing'; stText = '收尾冲刺'; }
         else if (lane.v.speed > 0.5) { st = 'sprint'; stText = '冲刺'; }
         else if (lane.v.speed > 0.05) { st = 'run'; stText = '奔跑'; }
-        else { st = 'ready'; stText = '蓄力'; }
+        else { st = 'ready'; stText = '待发'; }
       } else {
         if (finished) { st = rank === 1 ? 'win' : 'finished'; stText = rank === 1 ? '获胜' : '冲线'; }
         else { st = 'dnf'; stText = '未完赛'; }
@@ -625,7 +708,7 @@
       // 速度 / 手速
       const kmh = (phase === 'racing' && !finished) ? fmtKmh(lane.v.speed, cfg) : '0.0';
       if (c.speed !== kmh) { c.speed = kmh; rec.speedB.textContent = kmh; }
-      const tapStr = (phase === 'racing' && !finished && !offline) ? (Number(p.tapRate) || 0).toFixed(1) : '0.0';
+      const tapStr = (phase === 'racing' && !finished && !offline) ? (Number(p.rate) || 0).toFixed(1) : '0.0';
       if (c.tap !== tapStr) { c.tap = tapStr; rec.tapB.textContent = tapStr; }
       const sc = (phase === 'racing' && !finished) ? clamp(lane.v.speed, 0, 1) : 0;
       if (c.scale < 0 || Math.abs(sc - c.scale) > 0.004) { c.scale = sc; rec.meterFill.style.transform = 'scaleX(' + sc.toFixed(3) + ')'; }
@@ -755,17 +838,19 @@
       const name = el('div', 'po-name', '虚位以待');
       const meta = el('div', 'po-meta');
       meta.append(el('span', '', '等待下一位骑手'));
+      const tele = el('div', 'po-telemetry');
+      tele.append(el('span', 'po-rate po-rate-ghost', '暂无频率数据'));
       const block = el('div', 'po-block');
       block.append(el('span', 'po-medal', String(rank)));
       const txt = el('div', 'po-block-txt');
       txt.append(el('span', 'po-label', labels.en), el('span', 'po-label-cn', '虚位以待'));
       block.append(txt);
-      col.append(av, name, meta, block);
+      col.append(av, name, meta, tele, block);
       return;
     }
     const av = el('div', 'po-avatar');
     const canvas = el('canvas');
-    const aw = rank === 1 ? 388 : 310, ah = rank === 1 ? 392 : 300;
+    const aw = rank === 1 ? 336 : 286, ah = rank === 1 ? 312 : 262;
     canvas.width = aw; canvas.height = ah;
     canvas.style.width = aw + 'px'; canvas.style.height = ah + 'px';
     av.append(canvas);
@@ -778,12 +863,18 @@
     const res = el('span', 'po-result' + (p.finished ? '' : ' is-out'), resultText(p));
     meta.append(res);
     if (p.connected === false) { meta.append(el('i', 'po-meta-dot'), el('span', '', '离线')); }
+    // v0.1.2：模式标签 + 原始均值/峰值频率（次/秒）
+    const tele = el('div', 'po-telemetry');
+    tele.append(makeModeTag(p.mode, 'po-mode'));
+    const rateEl = el('span', 'po-rate');
+    rateEl.append(document.createTextNode('均值 '), el('b', '', (Number(p.avgRate) || 0).toFixed(1)), document.createTextNode(' / 峰值 '), el('b', '', (Number(p.peakRate) || 0).toFixed(1)), document.createTextNode(' 次/秒'));
+    tele.append(rateEl);
     const block = el('div', 'po-block');
     block.append(el('span', 'po-medal', String(rank)));
     const txt = el('div', 'po-block-txt');
     txt.append(el('span', 'po-label', labels.en), el('span', 'po-label-cn', labels.cn));
     block.append(txt);
-    col.append(av, name, meta, block);
+    col.append(av, name, meta, tele, block);
     app.results.avatars.push({ canvas, w: aw, h: ah, color: p.color, lane: p.lane, rank });
   }
   function buildResults(list) {
@@ -801,7 +892,14 @@
       li.append(el('span', 'br-rank', String(rank)));
       const col = el('i', 'br-color');
       li.append(col);
-      li.append(el('span', 'br-name', p.name));
+      // v0.1.2：姓名行（昵称 + 模式标签）与频率统计行（均值 / 峰值 次/秒）
+      const who = el('div', 'br-who');
+      const nameLine = el('div', 'br-name-line');
+      nameLine.append(el('span', 'br-name', p.name), makeModeTag(p.mode, 'br-mode'));
+      const tele = el('div', 'br-tele');
+      tele.append(document.createTextNode('均值 '), el('b', '', (Number(p.avgRate) || 0).toFixed(1)), document.createTextNode(' / 峰值 '), el('b', '', (Number(p.peakRate) || 0).toFixed(1)), document.createTextNode(' 次/秒'));
+      who.append(nameLine, tele);
+      li.append(who);
       li.append(el('span', 'br-lane', 'L' + pad2(p.lane + 1)));
       li.append(el('span', 'br-result' + (p.finished ? '' : ' is-out'), resultText(p)));
       const tagText = p.connected === false ? (p.finished ? '离线' : '未完赛 · 离线') : (p.finished ? '冲线' : '未完赛');
@@ -813,17 +911,23 @@
       li.dataset.rank = String(r);
       li.append(el('span', 'br-rank', String(r)));
       li.append(el('i', 'br-color'));
-      li.append(el('span', 'br-name', '虚位以待'));
+      const who = el('div', 'br-who');
+      const nameLine = el('div', 'br-name-line');
+      nameLine.append(el('span', 'br-name', '虚位以待'));
+      who.append(nameLine, el('div', 'br-tele', '—'));
+      li.append(who);
       li.append(el('span', 'br-lane', '—'));
       li.append(el('span', 'br-result', '—'));
       li.append(el('span', 'br-tag', '—'));
       dom.boardList.append(li);
     }
     setText(dom.boardCount, '共 ' + list.length + ' 人 · ' + cfg.raceDistanceM + 'M');
+    // 频率走势图（#rateChart / #rateChartLegend / #rateChartEmpty）
+    renderRateTelemetry(list);
   }
   function ensureResults() {
     const list = getResultList();
-    const sig = list.map((p) => [p.id, p.name, p.color, p.lane, p.rank, p.finished ? 1 : 0, p.finishTimeMs == null ? '-' : p.finishTimeMs, p.distance.toFixed(2), p.connected ? 1 : 0].join(':')).join('|');
+    const sig = list.map((p) => [p.id, p.name, p.color, p.lane, p.rank, p.finished ? 1 : 0, p.finishTimeMs == null ? '-' : p.finishTimeMs, p.distance.toFixed(2), p.connected ? 1 : 0, p.mode, p.avgRate.toFixed(2), p.peakRate.toFixed(2), p.rateHistory.map((s) => s.t + ':' + s.rate).join(',')].join(':')).join('|');
     if (!app.results.open) {
       app.results.open = true;
       app.results.signature = sig;
@@ -847,13 +951,112 @@
     }
   }
   function closeResults() {
-    if (!app.results.open && !dom.results.classList.contains('is-open')) { app.results.avatars = []; return; }
+    const wasOpen = app.results.open || dom.results.classList.contains('is-open');
     app.results.open = false;
     app.results.avatars = [];
     app.results.signature = '';
     dom.results.classList.remove('is-open', 'no-anim');
     dom.results.setAttribute('aria-hidden', 'true');
     dom.resultsResetBtn.classList.remove('is-busy');
+    // 新一轮 / 回大厅时清空重置走势图
+    if (wasOpen || app.results.chartList) resetRateTelemetry();
+  }
+
+  // ===================== 结算频率走势（#rateChart / 图例 / 空态） =====================
+  function renderRateTelemetry(list) {
+    app.results.chartList = list.map((p) => ({
+      id: p.id, name: p.name, color: p.color, lane: p.lane, rank: p.rank, mode: p.mode,
+      rateHistory: p.rateHistory.map((s) => ({ t: s.t, rate: s.rate })),
+      avgRate: p.avgRate, peakRate: p.peakRate, finished: p.finished,
+    }));
+    buildRateLegend(list);
+    drawRateChart(list);
+  }
+
+  function buildRateLegend(list) {
+    dom.rateChartLegend.replaceChildren();
+    const sorted = list.slice().sort((a, b) => ((a.rank > 0 ? a.rank : 99) - (b.rank > 0 ? b.rank : 99)) || (a.lane - b.lane));
+    for (const p of sorted) {
+      const item = el('div', 'leg-item');
+      item.dataset.lane = String(p.lane);
+      item.dataset.mode = normMode(p.mode);
+      item.style.setProperty('--pc', HEX_RE.test(p.color) ? p.color : '#FF6A3D');
+      item.append(el('i', 'leg-swatch'));
+      item.append(el('span', 'leg-rank', p.rank > 0 ? String(p.rank) : '–'));
+      item.append(el('span', 'leg-name', p.name));
+      item.append(makeModeTag(p.mode, 'leg-mode'));
+      const rate = el('span', 'leg-rate');
+      if (p.rateHistory.length) {
+        rate.append(document.createTextNode('均值 '), el('b', '', (Number(p.avgRate) || 0).toFixed(1)), document.createTextNode(' / 峰值 '), el('b', '', (Number(p.peakRate) || 0).toFixed(1)), document.createTextNode(' 次/秒'));
+      } else {
+        rate.append(document.createTextNode('暂无采样'));
+        item.classList.add('is-nodata');
+      }
+      item.append(rate);
+      dom.rateChartLegend.append(item);
+    }
+  }
+
+  function drawRateChart(list) {
+    if (!dom.rateChart || !window.ScreenRateChart) return;
+    const wrap = dom.rateChartWrap;
+    const w = Math.max(240, Math.round(wrap.clientWidth || 1000));
+    const h = Math.max(100, Math.round(wrap.clientHeight || 210));
+    const res = window.ScreenRateChart.draw(dom.rateChart, {
+      width: w, height: h, quality: clamp(app.pixelQuality, 1, 2),
+      players: list, fullRates: app.config.modeFullRates, durationMs: app.config.raceDurationMs,
+    });
+    const has = res.seriesCount > 0;
+    dom.rateChart.style.width = w + 'px';
+    dom.rateChart.style.height = h + 'px';
+    dom.rateChart.dataset.seriesCount = String(res.seriesCount);
+    dom.rateChart.dataset.playerCount = String(list.length);
+    dom.rateChart.dataset.xMax = String(Math.round(res.xMax));
+    dom.rateChart.dataset.allZero = res.allZero ? 'true' : 'false';
+    if (has) dom.rateChart.removeAttribute('hidden'); else dom.rateChart.setAttribute('hidden', '');
+    if (has) dom.rateChartEmpty.setAttribute('hidden', ''); else dom.rateChartEmpty.removeAttribute('hidden');
+    const fr = app.config.modeFullRates;
+    setText(dom.rateChartNote, list.length === 0
+      ? '本轮暂无选手数据'
+      : (has
+        ? '节奏强度 0–100% · 按各模式满速归一化（连点 ' + Number(fr.tap) + ' / 摇一摇 ' + Number(fr.shake) + ' 次/秒 = 100%）· 原始均值 / 峰值见领奖台、图例与成绩单'
+        : '本轮未采集到频率样本'));
+  }
+
+  /** 调试 / 边界自测入口：直接以给定玩家列表渲染走势图（不影响实时状态机） */
+  function debugShowTelemetry(players) {
+    const list = (Array.isArray(players) ? players : []).map((p, i) => ({
+      id: 'dbg' + i,
+      name: p && p.name ? String(p.name) : '选手',
+      color: p && typeof p.color === 'string' && HEX_RE.test(p.color) ? p.color : app.config.laneColors[i % LANE_COUNT],
+      lane: p && Number.isFinite(Number(p.lane)) ? Number(p.lane) : i,
+      rank: p && Number.isFinite(Number(p.rank)) ? Number(p.rank) : 0,
+      mode: normMode(p && p.mode),
+      rateHistory: p && Array.isArray(p.rateHistory) ? p.rateHistory.map((s) => ({ t: Number(s && s.t) || 0, rate: Math.max(0, Number(s && s.rate) || 0) })) : [],
+      avgRate: Number(p && p.avgRate) || 0,
+      peakRate: Number(p && p.peakRate) || 0,
+      finished: !!(p && p.finished),
+    }));
+    app.results.chartList = list;
+    buildRateLegend(list);
+    drawRateChart(list);
+    return {
+      seriesCount: dom.rateChart.dataset.seriesCount, playerCount: dom.rateChart.dataset.playerCount, xMax: dom.rateChart.dataset.xMax, allZero: dom.rateChart.dataset.allZero,
+      canvasHidden: dom.rateChart.hidden, emptyHidden: dom.rateChartEmpty.hidden, legendCount: dom.rateChartLegend.children.length, note: dom.rateChartNote.textContent,
+    };
+  }
+
+  function resetRateTelemetry() {
+    app.results.chartList = null;
+    dom.rateChartLegend.replaceChildren();
+    dom.rateChart.removeAttribute('data-series-count');
+    dom.rateChart.setAttribute('hidden', '');
+    dom.rateChartEmpty.removeAttribute('hidden');
+    try {
+      const rctx = dom.rateChart.getContext('2d');
+      rctx.setTransform(1, 0, 0, 1, 0, 0);
+      rctx.clearRect(0, 0, dom.rateChart.width, dom.rateChart.height);
+    } catch (err) { /* 忽略 */ }
   }
   function launchConfetti() {
     if (!confetti) return;
@@ -1037,7 +1240,7 @@
     if (app.phase === 'lobby' && opts.joined && app.sfxAllowed) sfx('join');
     if (opts.joined && app.players.length) {
       const last = app.players[app.players.length - 1];
-      pushToast({ title: '选手入闸', name: last.name, sub: '第 ' + pad2(last.lane + 1) + ' 赛道', color: last.color, ttl: 2600, group: 'join' });
+      pushToast({ title: '选手入闸', name: last.name, sub: '第 ' + pad2(last.lane + 1) + ' 赛道 · ' + modeLabel(last.mode), color: last.color, ttl: 2600, group: 'join' });
     }
   }
 
@@ -1149,8 +1352,8 @@
       if (!p) continue;
       if (Number.isFinite(Number(tp.distance))) p.distance = clamp(Number(tp.distance), 0, cfg.raceDistanceM);
       if (Number.isFinite(Number(tp.speed))) p.speed = clamp(Number(tp.speed), 0, 2);
-      if (Number.isFinite(Number(tp.tapRate))) p.tapRate = clamp(Number(tp.tapRate), 0, cfg.tapRateCap);
-      if (Number.isFinite(Number(tp.shake))) p.shake = clamp(Number(tp.shake), 0, 1);
+      if (tp.mode === 'tap' || tp.mode === 'shake') p.mode = tp.mode;
+      if (Number.isFinite(Number(tp.rate))) p.rate = clamp(Number(tp.rate), 0, fullRateOf(p.mode, cfg));
       if (Number.isFinite(Number(tp.rank)) && Number(tp.rank) > 0) p.rank = Math.floor(Number(tp.rank));
       const nowFinished = tp.finished === true;
       if (nowFinished) {
@@ -1158,7 +1361,7 @@
         if (Number.isFinite(ft)) p.finishTimeMs = Math.max(0, Math.round(ft));
         else if (p.finishTimeMs == null) p.finishTimeMs = Math.max(0, Math.round(app.elapsedMs));
         p.finished = true;
-        p.speed = 0; p.tapRate = 0; p.shake = 0;
+        p.speed = 0; p.rate = 0;
         const lane = laneById.get(p.id);
         if (lane) { lane.v.dist = cfg.raceDistanceM; }
         const lane2 = laneById.get(p.id);
@@ -1616,6 +1819,8 @@
     buildLaneDom();
     buildJoinDots();
     buildMiniDots();
+    resetRateTelemetry();
+    window.__screenDebug = { showTelemetry: debugShowTelemetry, resetTelemetry: resetRateTelemetry };
     applyConfigTexts();
     fitStage();
     bindUiEvents();
