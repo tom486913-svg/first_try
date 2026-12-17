@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no, maximum-scale=1">
+  <meta name="theme-color" content="#070B18">
+  <meta name="color-scheme" content="dark">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Shake Rush">
+  <meta name="description" content="Shake Rush 摇摇狂奔 · 手机体感竞速控制器：摇一摇或按住加速，为大屏上的自己冲刺！">
+  <title>Shake Rush · 摇摇狂奔｜手机控制器</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070B18'/%3E%3Cpath d='M36 6 14 36h13l-3 22 24-32H35l1-20Z' fill='%23FFE45C'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/css/play.css">
+</head>
+<body data-view="boot">
+  <div class="bg" aria-hidden="true">
+    <span class="bg-beam bg-beam-1"></span>
+    <span class="bg-beam bg-beam-2"></span>
+    <span class="bg-beam bg-beam-3"></span>
+    <span class="bg-floor"></span>
+    <span class="bg-vignette"></span>
+  </div>
+
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand" aria-label="Shake Rush 摇摇狂奔">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M13.2 2 4.5 13.6h5.9L9 22l9.6-12.4h-6.2L13.2 2Z" fill="currentColor"/></svg>
+        </span>
+        <span class="brand-text">SHAKE RUSH</span>
+        <span class="brand-cn">摇摇狂奔</span>
+      </div>
+      <div class="conn-pill" id="conn-pill" data-state="connecting" role="status" aria-live="polite">
+        <span class="conn-dot" aria-hidden="true"></span>
+        <span id="conn-text">正在连接…</span>
+      </div>
+    </header>
+
+    <main class="stage" id="stage">
+
+      <!-- 启动 / 重连 / 恢复身份 -->
+      <section class="view view-boot" id="view-boot" aria-live="polite">
+        <div class="boot-art" aria-hidden="true">
+          <span class="boot-orbit boot-orbit-1"></span>
+          <span class="boot-orbit boot-orbit-2"></span>
+          <span class="boot-bolt">
+            <svg viewBox="0 0 24 24"><path d="M13.2 2 4.5 13.6h5.9L9 22l9.6-12.4h-6.2L13.2 2Z" fill="currentColor"/></svg>
+          </span>
+        </div>
+        <div class="boot-en" aria-hidden="true">SHAKE RUSH</div>
+        <h1 class="boot-title" id="boot-title">正在连接赛场…</h1>
+        <p class="boot-sub" id="boot-sub">正在接入现场大屏，请稍候</p>
+        <button class="btn-ghost" id="boot-action" type="button" hidden>在此页面继续</button>
+        <p class="boot-note" id="boot-note">网络波动时会自动重连，无需刷新页面</p>
+      </section>
+
+      <!-- 加入界面 -->
+      <section class="view view-join" id="view-join" hidden>
+        <div class="join-hero">
+          <div class="join-eyebrow"><span class="tick-line"></span>LIVE ARENA · 手机体感竞速<span class="tick-line"></span></div>
+          <div class="join-title-wrap">
+            <span class="join-title-en" aria-hidden="true">SHAKE RUSH</span>
+            <h1 class="join-title">摇摇狂奔</h1>
+          </div>
+          <p class="join-tagline">手机就是你的加速器 <span class="tag-dot">·</span> 先冲过 80 米者获胜</p>
+        </div>
+
+        <form class="join-card" id="join-form" novalidate autocomplete="off">
+          <div class="join-card-head">
+            <span class="join-step" aria-hidden="true">01</span>
+            <div class="join-card-titles">
+              <h2>登记选手</h2>
+              <p>取个响亮的名号，登上现场大屏赛道</p>
+            </div>
+          </div>
+          <label class="field-label" for="name-input">选手昵称 <span class="field-rule">1–12 个字符</span></label>
+          <div class="field" id="name-field">
+            <input class="name-input" id="name-input" name="nickname" type="text" placeholder="例如：闪电小明" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="name-counter join-error">
+            <span class="name-counter" id="name-counter">0/12</span>
+          </div>
+          <p class="form-error" id="join-error" role="alert" hidden></p>
+          <button class="btn-join" id="btn-join" type="submit">
+            <span class="btn-join-label" id="btn-join-label">加入赛场</span>
+            <span class="btn-join-en" aria-hidden="true">ENTER THE RACE</span>
+            <span class="btn-join-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M5 12h13M12 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+          </button>
+          <div class="join-meta">
+            <span class="join-meta-item"><i class="meta-dot" aria-hidden="true"></i>房间 MAIN</span>
+            <span class="join-meta-item" id="join-count">已有 0 位选手就位</span>
+          </div>
+        </form>
+
+        <div class="insecure-note" data-insecure hidden>
+          <span class="insecure-icon" aria-hidden="true">!</span>
+          <span>当前连接不支持体感，可使用按住加速按钮；需体感请改用 HTTPS 地址扫码</span>
+        </div>
+
+        <ul class="join-tips" aria-label="玩法提示">
+          <li class="join-tip">
+            <span class="join-tip-k" aria-hidden="true">SHAKE</span>
+            <strong>摇一摇</strong>
+            <span>快速摇动手机，能量越高越快</span>
+          </li>
+          <li class="join-tip">
+            <span class="join-tip-k" aria-hidden="true">HOLD</span>
+            <strong>按住加速</strong>
+            <span>拇指按住大按钮，稳定提速</span>
+          </li>
+          <li class="join-tip">
+            <span class="join-tip-k" aria-hidden="true">WIN</span>
+            <strong>冲过 80 米</strong>
+            <span>30 秒限时，先到终点者获胜</span>
+          </li>
+        </ul>
+      </section>
+
+      <!-- 比赛进行中（未加入）等待界面 -->
+      <section class="view view-wait" id="view-wait" hidden>
+        <div class="wait-arena" aria-hidden="true">
+          <div class="arena-top"><span class="arena-tag">SHAKE RUSH ARENA</span><span class="arena-live"><i></i>LIVE</span></div>
+          <div class="arena-lanes">
+            <div class="arena-lane"><span class="arena-runner c-yellow"></span><span class="arena-finish"></span></div>
+            <div class="arena-lane"><span class="arena-runner c-cyan"></span><span class="arena-finish"></span></div>
+            <div class="arena-lane"><span class="arena-runner c-orange"></span><span class="arena-finish"></span></div>
+            <div class="arena-lane"><span class="arena-runner c-violet"></span><span class="arena-finish"></span></div>
+          </div>
+        </div>
+        <div class="wait-copy">
+          <div class="wait-kicker" id="wait-kicker">ROUND IN PROGRESS</div>
+          <h1 class="wait-title" id="wait-title">比赛进行中</h1>
+          <p class="wait-sub" id="wait-sub">请稍候，本轮结束后自动进入下一轮</p>
+          <div class="wait-timer" id="wait-timer" hidden>
+            <span class="wait-timer-label">下一轮倒计时</span>
+            <span class="wait-timer-value"><span id="wait-timer-num">10.0</span><small>秒</small></span>
+          </div>
+          <div class="wait-error" id="wait-error" role="alert" hidden></div>
+        </div>
+        <div class="wait-next">
+          <h2>下一轮开始前，先热热身</h2>
+          <ul class="wait-tips">
+            <li><b>摇一摇</b><span>持续快速摇动，能量越高速度越快</span></li>
+            <li><b>按住加速</b><span>拇指按住大按钮，稳定提速</span></li>
+            <li><b>组合爆发</b><span>按住 + 摇一摇同时进行，冲刺最快</span></li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 等待大厅 -->
+      <section class="view view-lobby" id="view-lobby" hidden>
+        <div class="lobby-card">
+          <div class="lobby-card-glow" aria-hidden="true"></div>
+          <div class="lobby-me">
+            <div class="avatar" id="lobby-avatar" aria-hidden="true"><span id="lobby-avatar-text">?</span></div>
+            <div class="lobby-me-info">
+              <div class="lobby-tags">
+                <span class="tag tag-lane" id="lobby-lane">#1 赛道</span>
+                <span class="tag tag-joined"><i class="pulse-dot" aria-hidden="true"></i>已加入</span>
+              </div>
+              <div class="lobby-name" id="lobby-name">—</div>
+            </div>
+          </div>
+          <div class="lobby-ready">
+            <span class="lobby-ready-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <span>已加入，等待主持人开始比赛</span>
+          </div>
+          <p class="lobby-sub">看向大屏 · 主持人发令后即可开跑 · 本轮最多 8 人同场</p>
+        </div>
+
+        <section class="sense-panel" id="sense-panel" data-status="idle">
+          <div class="sense-head">
+            <div class="sense-head-text">
+              <h2 class="panel-title">
+                <span class="panel-title-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M3 12h2l2-5 3 11 3-15 3 13 2-4h3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>体感摇一摇
+              </h2>
+              <p class="sense-status" id="lobby-sense-status">正在检测体感…</p>
+            </div>
+            <button class="btn-sense" id="lobby-sense-btn" type="button" hidden>开启体感</button>
+          </div>
+          <div class="sense-body">
+            <div class="energy-ring energy-ring-lg" id="lobby-ring" role="img" aria-label="摇动能量">
+              <div class="energy-ring-inner"><span id="lobby-energy-num">0</span><small>%</small></div>
+            </div>
+            <div class="sense-side">
+              <p class="sense-tip" id="lobby-sense-tip">摇一摇手机，能量越高开跑后冲得越快。现在就可以试一下！</p>
+              <button class="btn-tap-test" id="lobby-tap-btn" type="button"><span class="btn-tap-plus" aria-hidden="true">+</span>点按蓄力测试</button>
+            </div>
+            <div class="fx-layer" id="lobby-fx" aria-hidden="true"></div>
+          </div>
+          <div class="insecure-note insecure-note-compact" data-insecure hidden>
+            <span class="insecure-icon" aria-hidden="true">!</span>
+            <span>当前连接不支持体感，可使用按住加速按钮；需体感请改用 HTTPS 地址扫码</span>
+          </div>
+        </section>
+
+        <section class="lobby-players">
+          <div class="lobby-players-head">
+            <h2 class="panel-title">已就位选手</h2>
+            <span class="players-count" id="lobby-player-count">1 / 8</span>
+          </div>
+          <ul class="player-chips" id="lobby-player-list"></ul>
+        </section>
+
+        <section class="lobby-tips" aria-label="玩法提示">
+          <h2 class="panel-title">玩法提示</h2>
+          <ul class="lobby-tip-grid">
+            <li><span class="lt-k">SHAKE</span><strong>摇一摇</strong><span>能量越高越快</span></li>
+            <li><span class="lt-k">HOLD</span><strong>按住加速</strong><span>按住稳定提速</span></li>
+            <li><span class="lt-k">COMBO</span><strong>组合冲刺</strong><span>按住+摇动最快</span></li>
+          </ul>
+        </section>
+
+        <div class="lobby-actions">
+          <button class="btn-leave" id="btn-leave" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 8l-4 4 4 4M6 12h10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            退出赛场
+          </button>
+        </div>
+      </section>
+
+      <!-- 比赛控制界面（倒计时 / 比赛中） -->
+      <section class="view view-race" id="view-race" hidden>
+        <div class="race-top">
+          <div class="race-id">
+            <span class="race-chip" id="race-chip"><i class="race-chip-dot" aria-hidden="true"></i><span id="race-name">—</span></span>
+            <span class="race-round" id="race-round">第 1 轮</span>
+          </div>
+          <div class="race-main">
+            <div class="rank-block">
+              <span class="rank-cap">当前名次</span>
+              <span class="rank-line"><span class="rank-word">第</span><span class="rank-num" id="race-rank">–</span><span class="rank-word">名</span><span class="rank-total" id="race-total">/ 共 1 人</span></span>
+            </div>
+            <div class="timer-block" id="timer-block">
+              <span class="timer-cap" id="timer-cap">剩余时间</span>
+              <span class="timer-line"><span class="timer-num" id="race-timer">30.0</span><span class="timer-sec">秒</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="progress-card">
+          <div class="progress-head">
+            <span class="progress-cap">我的进度</span>
+            <span class="progress-val">已完成 <strong id="race-distance">0.0</strong> / <span id="race-dist-total">80</span> 米</span>
+          </div>
+          <div class="track" id="race-track">
+            <div class="track-rail" aria-hidden="true"></div>
+            <div class="track-fill" id="track-fill" aria-hidden="true"></div>
+            <div class="track-ticks" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="track-markers" id="track-markers" aria-hidden="true"></div>
+            <div class="track-finish" aria-hidden="true"></div>
+          </div>
+          <div class="progress-foot"><span>起点 0m</span><span>终点 80m</span></div>
+        </div>
+
+        <div class="stats-row">
+          <div class="stat-card speed-card" id="speed-card">
+            <div class="stat-head"><span>实时速度</span><span class="stat-badge" aria-hidden="true">SPEED</span></div>
+            <div class="speed-line"><span class="speed-num" id="race-speed">0</span><span class="speed-unit">km/h</span></div>
+            <div class="speed-bar" aria-hidden="true"><div class="speed-fill" id="speed-fill"></div><div class="speed-marks"><i></i><i></i><i></i><i></i></div></div>
+          </div>
+          <div class="stat-card energy-card" id="energy-card">
+            <div class="energy-ring energy-ring-md" id="race-ring" role="img" aria-label="摇动能量">
+              <div class="energy-ring-inner"><span id="race-energy-num">0</span><small>%</small></div>
+            </div>
+            <div class="energy-meta">
+              <span class="energy-title">摇动能量</span>
+              <span class="energy-hint" id="race-energy-hint">点按蓄力</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="insecure-note insecure-note-race" data-insecure hidden>
+          <span class="insecure-icon" aria-hidden="true">!</span>
+          <span>当前连接不支持体感，可使用按住加速按钮；需体感请改用 HTTPS 地址扫码</span>
+        </div>
+
+        <div class="control-zone" id="control-zone">
+          <button class="pad pad-accel" id="pad-accel" type="button" draggable="false" aria-label="按住加速">
+            <span class="pad-accel-bg" aria-hidden="true"></span>
+            <span class="pad-accel-streaks" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="pad-accel-inner">
+              <span class="pad-accel-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M13.2 2 4.5 13.6h5.9L9 22l9.6-12.4h-6.2L13.2 2Z" fill="currentColor"/></svg>
+              </span>
+              <span class="pad-accel-label" id="pad-accel-label">按住加速</span>
+              <span class="pad-accel-en" aria-hidden="true">HOLD TO BOOST</span>
+            </span>
+          </button>
+          <button class="pad pad-charge" id="pad-charge" type="button" draggable="false" aria-label="点按蓄力">
+            <span class="energy-ring pad-charge-ring" id="charge-ring">
+              <span class="pad-charge-core" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.6" fill="currentColor"/><path d="M12 3v3.4M12 17.6V21M3 12h3.4M17.6 12H21M5.6 5.6l2.4 2.4M16 16l2.4 2.4M18.4 5.6 16 8M8 16l-2.4 2.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+              </span>
+            </span>
+            <span class="pad-charge-label">点按蓄力</span>
+            <span class="pad-charge-en" id="pad-charge-en" aria-hidden="true">TAP TO CHARGE</span>
+          </button>
+        </div>
+        <p class="race-foot-hint" id="race-foot-hint">按住加速 + 摇一摇，组合冲刺更快</p>
+
+        <div class="countdown-overlay" id="countdown-overlay" hidden>
+          <div class="countdown-kicker">GET READY</div>
+          <div class="countdown-badge" id="countdown-badge"><span class="countdown-num" id="countdown-num">3</span></div>
+          <div class="countdown-title">准备起跑</div>
+          <p class="countdown-sub">倒计时结束，立刻按住加速 / 摇动手机！</p>
+        </div>
+        <div class="go-flash" id="go-flash" hidden aria-hidden="true"><span class="go-flash-text" id="go-flash-text">GO!</span></div>
+        <div class="finish-overlay" id="finish-overlay" hidden>
+          <div class="finish-card">
+            <div class="finish-kicker">FINISH!</div>
+            <div class="finish-title">冲线！</div>
+            <div class="finish-rank">第 <strong id="finish-rank">1</strong> 名</div>
+            <p class="finish-sub" id="finish-sub">等待其他选手冲线…</p>
+            <div class="finish-loader" aria-hidden="true"><i></i><i></i><i></i></div>
+          </div>
+        </div>
+        <div class="fx-layer" id="race-fx" aria-hidden="true"></div>
+      </section>
+
+      <!-- 完赛结果 -->
+      <section class="view view-result" id="view-result" hidden>
+        <div class="result-hero" id="result-hero" data-tier="none">
+          <div class="result-hero-bg" aria-hidden="true"></div>
+          <div class="result-topline"><span class="result-kicker">FINISH!</span><span class="result-round" id="result-round">第 1 轮</span></div>
+          <div class="result-headline">
+            <h1 class="result-title">冲线！</h1>
+            <span class="result-medal" id="result-medal" hidden>冠军</span>
+          </div>
+          <div class="result-rankline"><span class="result-rank-word">第</span><span class="result-rank-num" id="result-rank">1</span><span class="result-rank-word">名</span></div>
+          <div class="result-who"><i class="result-dot" id="result-dot" aria-hidden="true"></i><span class="result-name" id="result-name">—</span></div>
+        </div>
+
+        <div class="result-stats">
+          <div class="result-stat">
+            <span class="rs-cap">完成距离</span>
+            <span class="rs-val"><strong id="result-distance">0.0</strong><small> / <span id="result-dist-total">80</span> 米</small></span>
+          </div>
+          <div class="result-stat">
+            <span class="rs-cap">最终名次</span>
+            <span class="rs-val"><strong id="result-rank-echo">1</strong><small> / 共 <span id="result-total">1</span> 人</small></span>
+          </div>
+        </div>
+
+        <div class="result-board">
+          <div class="result-board-head"><h2>本轮战绩</h2><span class="result-board-sub" aria-hidden="true">FINAL STANDINGS</span></div>
+          <ol class="result-list" id="result-list"></ol>
+        </div>
+
+        <div class="result-next">
+          <div class="result-next-row"><span class="result-next-cap">下一轮即将开始</span><span class="result-next-txt"><strong id="result-next-num">10.0</strong> 秒后回到大厅</span></div>
+          <div class="result-next-bar" aria-hidden="true"><div class="result-next-fill" id="result-next-fill"></div></div>
+          <p class="result-next-hint">无需重新扫码，回到大厅后保持已加入状态</p>
+        </div>
+      </section>
+
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <noscript>
+    <div class="noscript">需要启用 JavaScript 才能使用 Shake Rush 手机控制器。</div>
+  </noscript>
+
+  <script src="/js/play-motion.js"></script>
+  <script src="/js/play.js"></script>
+</body>
+</html>

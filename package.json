@@ -1,0 +1,41 @@
+{
+  "name": "shake-rush-demo",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shake Rush（摇摇狂奔）：手机摇一摇 / 按住按钮控制大屏人物奔跑速度的现场互动竞速 Demo。",
+  "license": "MIT",
+  "author": "Tommy541",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tom486913-svg/first_try.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tom486913-svg/first_try/issues"
+  },
+  "homepage": "https://github.com/tom486913-svg/first_try#readme",
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node tests/run-all.mjs"
+  },
+  "keywords": [
+    "interactive",
+    "game",
+    "websocket",
+    "device-motion",
+    "big-screen"
+  ],
+  "type": "commonjs",
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "selfsigned": "^5.5.0",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.0"
+  }
+}

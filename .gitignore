@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Local runtime data (self-signed certs, logs)
+.cert/
+*.log
+
+# Test / build artifacts
+test-results/
+dist/
+coverage/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Editors and OS files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# npm
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*

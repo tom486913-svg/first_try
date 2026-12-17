@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>Shake Rush · 摇摇狂奔 — 大屏转播</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Cpath d=%27M32 4 58 18v28L32 60 6 46V18z%27 fill=%27%23FFD84D%27/%3E%3Cpath d=%27M36 16 21 36h10l-3 12 16-21H33z%27 fill=%27%230B1024%27/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/css/screen.css" />
+</head>
+<body>
+  <!-- 夜场氛围背景（不参与舞台缩放） -->
+  <div class="bg" aria-hidden="true">
+    <div class="bg-glow bg-glow-a"></div>
+    <div class="bg-glow bg-glow-b"></div>
+    <div class="bg-glow bg-glow-c"></div>
+    <div class="bg-beams">
+      <i class="beam beam-1"></i><i class="beam beam-2"></i><i class="beam beam-3"></i><i class="beam beam-4"></i><i class="beam beam-5"></i>
+    </div>
+    <div class="bg-grid"></div>
+    <div class="bg-vignette"></div>
+  </div>
+
+  <div class="viewport" id="viewport">
+    <div class="stage" id="stage" data-phase="lobby" data-connected="false">
+
+      <!-- ======================= 顶部转播栏 ======================= -->
+      <header class="topbar">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+            <defs>
+              <linearGradient id="bmGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#FFE45C" /><stop offset="0.55" stop-color="#FFB13D" /><stop offset="1" stop-color="#FF6A3D" />
+              </linearGradient>
+            </defs>
+            <path d="M32 3 L57 17.5 V46.5 L32 61 L7 46.5 V17.5 Z" fill="url(#bmGrad)" />
+            <path d="M32 9.5 L51 20.4 V43.6 L32 54.5 L13 43.6 V20.4 Z" fill="#0A1024" />
+            <path d="M36.5 15.5 L21.5 35.5 H31.2 L27.8 48.8 L43.6 28.2 H33.6 Z" fill="url(#bmGrad)" />
+          </svg>
+          <div class="brand-text">
+            <div class="brand-line">
+              <span class="brand-en">SHAKE RUSH</span>
+              <span class="brand-badge">LIVE 转播</span>
+            </div>
+            <div class="brand-sub">摇摇狂奔 <i>·</i> 夜场体感竞速现场</div>
+          </div>
+        </div>
+
+        <div class="top-center">
+          <div class="phase-rail" id="phaseRail" aria-hidden="true">
+            <div class="pr-step" data-step="lobby"><span class="pr-no">01</span><span class="pr-txt"><b>大厅</b><small>LOBBY</small></span></div>
+            <i class="pr-link"></i>
+            <div class="pr-step" data-step="countdown"><span class="pr-no">02</span><span class="pr-txt"><b>倒计时</b><small>COUNTDOWN</small></span></div>
+            <i class="pr-link"></i>
+            <div class="pr-step" data-step="racing"><span class="pr-no">03</span><span class="pr-txt"><b>冲刺</b><small>RACING</small></span></div>
+            <i class="pr-link"></i>
+            <div class="pr-step" data-step="finished"><span class="pr-no">04</span><span class="pr-txt"><b>结果</b><small>FINISHED</small></span></div>
+          </div>
+          <div class="race-clock" id="raceClock" hidden>
+            <div class="rc-side">
+              <span class="rc-round" id="rcRound">ROUND 01</span>
+              <span class="rc-label" id="rcLabel">剩余时间</span>
+            </div>
+            <div class="rc-digits" id="rcDigits">30.00</div>
+            <div class="rc-bar"><i id="rcBar"></i></div>
+          </div>
+        </div>
+
+        <div class="top-right">
+          <div class="net-pill" id="netPill" data-state="connecting" role="status" aria-live="polite">
+            <i class="net-dot"></i>
+            <span class="net-text" id="netText">正在连接…</span>
+            <span class="net-lat" id="netLat">延迟 --</span>
+          </div>
+          <button class="icon-btn" id="soundBtn" type="button" aria-pressed="false" title="开启 / 关闭合成音效">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" />
+              <path class="snd-wave" d="M16 8.6a4.8 4.8 0 0 1 0 6.8M18.6 6a8.4 8.4 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <path class="snd-slash" d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+            <span id="soundLabel">音效 关</span>
+          </button>
+          <button class="icon-btn" id="fsBtn" type="button" title="全屏展示">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span id="fsLabel">全屏</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- ======================= 赛场舞台 ======================= -->
+      <main class="arena" id="arena">
+        <canvas id="trackCanvas" class="track-canvas" aria-hidden="true"></canvas>
+        <div class="lane-infos" id="laneInfos" aria-hidden="true"></div>
+        <div class="arena-corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+        <div class="net-banner" id="netBanner" role="status" hidden>
+          <span class="nb-spinner"></span><span id="netBannerText">与服务器的连接中断，正在自动重连…</span>
+        </div>
+
+        <!-- 倒计时覆盖层：居中显示，不遮挡左侧起跑线 -->
+        <div class="countdown-overlay" id="countdownOverlay" hidden aria-hidden="true">
+          <div class="cd-inner">
+            <div class="cd-eyebrow">GET READY <i></i> 准备起跑</div>
+            <div class="cd-stage">
+              <svg class="cd-ring" viewBox="0 0 360 360">
+                <circle class="cd-ring-bg" cx="180" cy="180" r="160"></circle>
+                <circle class="cd-ring-fg" id="cdRing" cx="180" cy="180" r="160"></circle>
+              </svg>
+              <div class="cd-digit" id="cdDigit">3</div>
+            </div>
+            <div class="cd-tip"><b>摇动手机</b> 或 <b>按住加速</b> · 率先冲过 <span id="cdDistance">80</span> 米终点线</div>
+          </div>
+        </div>
+
+        <div class="go-flash" id="goFlash" aria-hidden="true">
+          <div class="go-word">GO!</div>
+          <div class="go-cn">开跑！向终点冲刺</div>
+        </div>
+
+        <div class="toasts" id="toasts" aria-live="polite"></div>
+      </main>
+
+      <!-- ======================= 大厅 Dock ======================= -->
+      <section class="dock dock-lobby" id="dockLobby" aria-label="大厅">
+        <!-- 扫码加入 -->
+        <div class="panel join-card" id="joinCard">
+          <div class="join-qr-wrap">
+            <div class="join-qr" id="qrBox">
+              <img id="qrImg" alt="扫码加入 Shake Rush 赛场" hidden />
+              <div class="qr-fallback" id="qrFallback">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm11-2h3v2h-3v-2zm-3 3h2v2h-2v-2zm3 0h2v2h-2v-2zm3-3h2v2h-2v-2zm0 3h2v2h-2v-2zm-3 3h2v2h-2v-2zm3 0h2v2h-2v-2z" fill="currentColor"/></svg>
+                <span id="qrFallbackText">二维码加载中…</span>
+              </div>
+              <i class="qr-scan" aria-hidden="true"></i>
+            </div>
+          </div>
+          <div class="join-info">
+            <div class="eyebrow"><i class="led"></i>SCAN TO JOIN <span class="dotsep">·</span> 扫码加入</div>
+            <h2 class="join-title">手机扫码，加入赛场</h2>
+            <p class="join-hint">手机扫码 <span class="dotsep">·</span> 摇一摇或按住加速</p>
+            <div class="join-url-row">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+              <span class="join-url" id="joinUrl">正在获取加入地址…</span>
+            </div>
+            <div class="join-meta">
+              <div class="join-count"><span class="jc-label">已加入</span><strong id="joinCount">0</strong><span class="jc-total">/ <span id="joinMax">8</span> 人</span></div>
+              <div class="join-dots" id="joinDots" aria-hidden="true"></div>
+            </div>
+            <div class="join-status" id="joinStatus"><i class="js-ico"></i><span id="joinStatusText">正在读取连接信息…</span></div>
+          </div>
+        </div>
+
+        <!-- 玩法说明 -->
+        <div class="panel guide-card">
+          <div class="guide-head">
+            <span class="eyebrow cyan"><i class="led"></i>HOW TO PLAY <span class="dotsep">·</span> 玩法说明</span>
+            <span class="guide-tag" id="guideTag">80M SPRINT</span>
+          </div>
+          <ol class="steps">
+            <li>
+              <span class="step-no">01</span>
+              <div class="step-txt"><strong>扫码入场</strong><p>手机扫描左侧二维码，输入昵称即可占用一条赛道</p></div>
+            </li>
+            <li>
+              <span class="step-no">02</span>
+              <div class="step-txt"><strong>摇一摇 / 按住加速</strong><p>摇动手机积蓄能量，按住加速键冲刺，两者叠加速度更快</p></div>
+            </li>
+            <li>
+              <span class="step-no">03</span>
+              <div class="step-txt"><strong>率先冲线获胜</strong><p><span id="guideInfo">8 条赛道 · 80 米 · 限时 30 秒</span>，先到终点者夺冠</p></div>
+            </li>
+          </ol>
+          <div class="guide-foot"><i class="dot"></i><span>iPhone 请在手机页点击“开启体感”并允许动作权限；无体感时“按住加速”同样有效。</span></div>
+        </div>
+
+        <!-- 主持人控制 -->
+        <div class="panel host-card">
+          <div class="host-head">
+            <span class="eyebrow"><i class="led"></i>HOST CONTROL <span class="dotsep">·</span> 主持人</span>
+            <span class="host-round" id="hostRound">下一轮 · 第 01 轮</span>
+          </div>
+          <button class="start-btn" id="startBtn" type="button" disabled>
+            <span class="start-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>
+            </span>
+            <span class="start-text">
+              <strong id="startBtnLabel">开始比赛</strong>
+              <small id="startBtnSub">等待选手扫码加入</small>
+            </span>
+            <span class="key-hints" aria-hidden="true"><kbd>Enter</kbd><kbd>空格</kbd></span>
+          </button>
+          <div class="host-foot">
+            <button class="ghost-btn" id="resetBtnLobby" type="button" disabled><kbd>R</kbd><span>返回大厅</span></button>
+            <span class="host-msg" id="hostMsg" role="status"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ======================= 比赛 Dock：实时排行榜 ======================= -->
+      <section class="dock dock-race" id="dockRace" aria-label="实时排行榜">
+        <div class="lb-head">
+          <div class="lb-live" id="lbLive"><i class="live-dot"></i><span id="lbLiveText">LIVE</span></div>
+          <div class="lb-title">实时排行榜</div>
+          <div class="lb-sub" id="lbSub">ROUND 01 · 80M SPRINT</div>
+          <button class="ghost-btn lb-reset" id="resetBtnRace" type="button"><kbd>R</kbd><span>返回大厅</span></button>
+        </div>
+        <div class="lb-view" id="lbView">
+          <div class="lb-ghosts" id="lbGhosts" aria-hidden="true"></div>
+          <div class="lb-cards" id="lbCards"></div>
+        </div>
+      </section>
+
+      <!-- ======================= 结果覆盖层 ======================= -->
+      <section class="results" id="results" aria-hidden="true" aria-label="本轮结果">
+        <div class="results-inner">
+          <div class="results-head">
+            <div class="results-titles">
+              <div class="eyebrow gold"><i class="led"></i><span id="resultsEyebrow">FINAL RESULTS · 本轮结果</span></div>
+              <h1 class="results-title">荣耀时刻 <span>GLORY MOMENT</span></h1>
+            </div>
+            <div class="results-side">
+              <span class="results-chip" id="resultsChip">第 1 轮 · 0 名选手</span>
+              <span class="results-dist" id="resultsDist">SHAKE RUSH · 80M SPRINT</span>
+            </div>
+          </div>
+          <div class="results-body">
+            <div class="podium" id="podium">
+              <div class="podium-col" data-rank="2" id="podium2"></div>
+              <div class="podium-col" data-rank="1" id="podium1"></div>
+              <div class="podium-col" data-rank="3" id="podium3"></div>
+            </div>
+            <aside class="board" id="board">
+              <div class="board-head">
+                <span class="board-title">完整名次</span>
+                <small>FULL STANDINGS</small>
+                <span class="board-count" id="boardCount">共 0 人</span>
+              </div>
+              <ol class="board-list" id="boardList"></ol>
+              <div class="board-foot">
+                <div class="auto-next">
+                  <div class="an-top"><span class="an-label">自动进入下一轮</span><span class="an-next" id="autoNextRound">ROUND 02</span></div>
+                  <div class="an-time"><b id="autoNextSec">10</b><span>秒后进入下一轮</span></div>
+                  <div class="an-bar"><i id="autoNextBar"></i></div>
+                </div>
+                <button class="reset-btn" id="resultsResetBtn" type="button">
+                  <span class="rb-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M9 14l-5-5 5-5M4 9h9a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </span>
+                  <span class="rb-text"><strong>返回大厅</strong><small>立即结束结果展示</small></span>
+                  <kbd>R</kbd>
+                </button>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- 全屏彩带层与底部 LED 跑马灯 -->
+      <canvas id="fxCanvas" class="fx-canvas" aria-hidden="true"></canvas>
+      <footer class="ticker" aria-hidden="true">
+        <div class="ticker-track" id="tickerTrack">
+          <div class="ticker-group">
+            <span class="tk hot">SHAKE RUSH</span><i>◆</i><span>摇摇狂奔</span><i>◆</i><span class="tk cyan">80M NEON SPRINT</span><i>◆</i><span>手机扫码 · 摇一摇或按住加速</span><i>◆</i><span class="tk hot" id="tickerRound">ROUND 01</span><i>◆</i><span>8 LANES · 8 PLAYERS · 1 CHAMPION</span><i>◆</i><span class="tk cyan">STAY SHARP · RUN FAST</span><i>◆</i>
+          </div>
+          <div class="ticker-group">
+            <span class="tk hot">SHAKE RUSH</span><i>◆</i><span>摇摇狂奔</span><i>◆</i><span class="tk cyan">80M NEON SPRINT</span><i>◆</i><span>手机扫码 · 摇一摇或按住加速</span><i>◆</i><span class="tk hot" id="tickerRound2">ROUND 01</span><i>◆</i><span>8 LANES · 8 PLAYERS · 1 CHAMPION</span><i>◆</i><span class="tk cyan">STAY SHARP · RUN FAST</span><i>◆</i>
+          </div>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- 静态 SVG 模板（克隆使用，不拼接触发数据） -->
+  <template id="tplCrown">
+    <span class="po-crown" aria-hidden="true">
+      <svg viewBox="0 0 64 56">
+        <defs>
+          <linearGradient id="crownGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#FFF6B8" /><stop offset="0.5" stop-color="#FFD84D" /><stop offset="1" stop-color="#FF9A3D" />
+          </linearGradient>
+        </defs>
+        <path d="M6 44 L3 14 L19 26 L32 5 L45 26 L61 14 L58 44 Z" fill="url(#crownGrad)" stroke="#FFF3B0" stroke-width="2" stroke-linejoin="round" />
+        <rect x="8" y="44" width="48" height="8" rx="4" fill="#FFB13D" stroke="#FFF3B0" stroke-width="2" />
+        <circle cx="32" cy="30" r="5" fill="#FF6A3D" /><circle cx="17" cy="32" r="3.5" fill="#2ED9FF" /><circle cx="47" cy="32" r="3.5" fill="#FF7EC8" />
+      </svg>
+    </span>
+  </template>
+  <template id="tplCrownMini">
+    <svg class="crown-mini" viewBox="0 0 64 56" aria-hidden="true">
+      <path d="M6 44 L3 14 L19 26 L32 5 L45 26 L61 14 L58 44 Z" fill="#FFD84D" stroke="#FFF3B0" stroke-width="2" stroke-linejoin="round" />
+      <rect x="8" y="44" width="48" height="8" rx="4" fill="#FFB13D" />
+    </svg>
+  </template>
+
+  <script src="/js/screen-audio.js" defer></script>
+  <script src="/js/screen-track.js" defer></script>
+  <script src="/js/screen.js" defer></script>
+</body>
+</html>
