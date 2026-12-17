@@ -21,9 +21,13 @@
     tickRate: 30,
     countdownMs: 3000,
     raceDurationMs: 30000,
-    raceDistanceM: 80,
+    raceDistanceM: 200,
+    finishWindowMs: 5000,
     resultMs: 10000,
-    maxSpeedMps: 9.5
+    maxSpeedMps: 8.5,
+    tapRateCap: 8,
+    tapWindowMs: 750,
+    shakeBonusFactor: 0.55
   };
 
   var CONTROL_INTERVAL_MS = 50;      // 20Hz 控制包
@@ -122,8 +126,12 @@
       if (typeof raw.countdownMs === 'number' && raw.countdownMs > 0) c.countdownMs = raw.countdownMs;
       if (typeof raw.raceDurationMs === 'number' && raw.raceDurationMs > 0) c.raceDurationMs = raw.raceDurationMs;
       if (typeof raw.raceDistanceM === 'number' && raw.raceDistanceM > 0) c.raceDistanceM = raw.raceDistanceM;
+      if (typeof raw.finishWindowMs === 'number' && raw.finishWindowMs > 0) c.finishWindowMs = raw.finishWindowMs;
       if (typeof raw.resultMs === 'number' && raw.resultMs > 0) c.resultMs = raw.resultMs;
       if (typeof raw.maxSpeedMps === 'number' && raw.maxSpeedMps > 0) c.maxSpeedMps = raw.maxSpeedMps;
+      if (typeof raw.tapRateCap === 'number' && raw.tapRateCap > 0) c.tapRateCap = raw.tapRateCap;
+      if (typeof raw.tapWindowMs === 'number' && raw.tapWindowMs > 0) c.tapWindowMs = raw.tapWindowMs;
+      if (typeof raw.shakeBonusFactor === 'number' && raw.shakeBonusFactor >= 0) c.shakeBonusFactor = raw.shakeBonusFactor;
     }
     while (c.laneColors.length < c.maxPlayers) c.laneColors.push(DEFAULT_CONFIG.laneColors[c.laneColors.length % DEFAULT_CONFIG.laneColors.length]);
     return c;
@@ -136,18 +144,20 @@
       for (var i = 0; i < raw.players.length; i++) {
         var p = raw.players[i];
         if (!p || typeof p.id !== 'string') continue;
+        var lane = num(p.lane, 0);
         players.push({
           id: p.id,
           name: typeof p.name === 'string' ? p.name : '',
-          color: safeColor(p.color, config.laneColors[num(p.lane, 0) % config.laneColors.length] || '#FF6A3D'),
-          lane: num(p.lane, 0),
+          color: safeColor(p.color, config.laneColors[lane % config.laneColors.length] || '#FF6A3D'),
+          lane: lane,
           connected: p.connected !== false,
           distance: num(p.distance, 0),
           speed: num(p.speed, 0),
           finished: p.finished === true,
+          finishTimeMs: (typeof p.finishTimeMs === 'number' && isFinite(p.finishTimeMs)) ? p.finishTimeMs : null,
           rank: num(p.rank, 0),
-          button: p.button === true,
-          shake: num(p.shake, 0)
+          tapRate: clamp(num(p.tapRate, 0), 0, 60),
+          shake: clamp(num(p.shake, 0), 0, 1)
         });
       }
     }
@@ -157,6 +167,8 @@
       phase: phase,
       round: num(raw.round, 0),
       phaseEndsAt: (typeof raw.phaseEndsAt === 'number' && isFinite(raw.phaseEndsAt)) ? raw.phaseEndsAt : null,
+      elapsedMs: Math.max(0, num(raw.elapsedMs, 0)),
+      closing: raw.closing === true,
       players: players
     };
   }
@@ -181,18 +193,21 @@
       ['lobbyPlayerCount', 'lobby-player-count'], ['lobbyPlayerList', 'lobby-player-list'], ['btnLeave', 'btn-leave'],
       ['raceName', 'race-name'], ['raceRound', 'race-round'], ['raceRank', 'race-rank'], ['raceTotal', 'race-total'],
       ['timerBlock', 'timer-block'], ['timerCap', 'timer-cap'], ['raceTimer', 'race-timer'],
-      ['raceDistance', 'race-distance'], ['raceDistTotal', 'race-dist-total'], ['trackFill', 'track-fill'], ['trackMarkers', 'track-markers'],
+      ['raceDistance', 'race-distance'], ['raceDistTotal', 'race-dist-total'], ['trackFill', 'track-fill'], ['trackMarkers', 'track-markers'], ['trackFinishLabel', 'track-finish-label'],
       ['raceSpeed', 'race-speed'], ['speedFill', 'speed-fill'], ['raceRing', 'race-ring'], ['raceEnergyNum', 'race-energy-num'],
-      ['raceEnergyHint', 'race-energy-hint'], ['padAccel', 'pad-accel'], ['padAccelLabel', 'pad-accel-label'],
-      ['padCharge', 'pad-charge'], ['chargeRing', 'charge-ring'], ['padChargeEn', 'pad-charge-en'],
+      ['raceEnergyHint', 'race-energy-hint'], ['raceTapRate', 'race-tap-rate'], ['tapFill', 'tap-fill'],
+      ['energyStrip', 'energy-strip'], ['btnCharge', 'btn-charge'],
+      ['tapLeft', 'tap-left'], ['tapRight', 'tap-right'], ['tapLeftRipples', 'tap-left-ripples'], ['tapRightRipples', 'tap-right-ripples'],
+      ['closingBanner', 'closing-banner'], ['closingLeft', 'closing-left'],
       ['raceFootHint', 'race-foot-hint'], ['controlZone', 'control-zone'],
       ['countdownOverlay', 'countdown-overlay'], ['countdownBadge', 'countdown-badge'], ['countdownNum', 'countdown-num'],
-      ['goFlash', 'go-flash'], ['goFlashText', 'go-flash-text'], ['finishOverlay', 'finish-overlay'], ['finishRank', 'finish-rank'], ['finishSub', 'finish-sub'],
+      ['goFlash', 'go-flash'], ['goFlashText', 'go-flash-text'], ['finishOverlay', 'finish-overlay'], ['finishTime', 'finish-time'], ['finishRank', 'finish-rank'], ['finishSub', 'finish-sub'],
       ['raceFx', 'race-fx'],
-      ['resultHero', 'result-hero'], ['resultRound', 'result-round'], ['resultMedal', 'result-medal'],
+      ['resultHero', 'result-hero'], ['resultRound', 'result-round'], ['resultKicker', 'result-kicker'], ['resultTitle', 'result-title'], ['resultMedal', 'result-medal'],
       ['resultRank', 'result-rank'], ['resultRankEcho', 'result-rank-echo'], ['resultTotal', 'result-total'],
+      ['resultFinishTime', 'result-finish-time'], ['resultFinishCard', 'result-finish-card'],
       ['resultDistance', 'result-distance'], ['resultDistTotal', 'result-dist-total'], ['resultDot', 'result-dot'],
-      ['resultName', 'result-name'], ['resultList', 'result-list'], ['resultNextNum', 'result-next-num'], ['resultNextFill', 'result-next-fill']
+      ['resultName', 'result-name'], ['resultSub', 'result-sub'], ['resultList', 'result-list'], ['resultNextNum', 'result-next-num'], ['resultNextFill', 'result-next-fill']
     ];
     for (var i = 0; i < pairs.length; i++) els[pairs[i][0]] = byId(pairs[i][1]);
   }
@@ -231,14 +246,24 @@
 
   var me = { clientId: '', name: '', playerId: '', color: '#FF6A3D', lane: 0, joined: false };
   var meFinished = false;
+  var meFinishTimeMs = null;
+  var meFinishRank = 0;
   var meThemeColor = '';
   var reconnectToastPending = false;
 
   var hiddenFlag = !!document.hidden;
   var windowFocused = true;
-  var accelPointers = [];
-  var keyHeld = false;
   var controlTimer = null;
+  var pendingTaps = 0;
+  var localTapTimes = [];
+  var padPointers = { left: [], right: [] };
+  var padHitTimers = { left: null, right: null };
+  var padSideToggle = 0;
+  var closingUiCache = '';
+  var tapRateCache = '';
+  var tapFillCache = '';
+  var finishSubCache = '';
+  var footHintCache = '';
 
   var engine = null;
   var lastCountdownN = -1;
@@ -531,20 +556,34 @@
         id: p.id,
         distance: num(p.distance, 0),
         speed: clamp(num(p.speed, 0), 0, 1),
-        button: p.button === true,
+        tapRate: clamp(num(p.tapRate, 0), 0, 60),
         shake: clamp(num(p.shake, 0), 0, 1),
         finished: p.finished === true,
+        finishTimeMs: (typeof p.finishTimeMs === 'number' && isFinite(p.finishTimeMs)) ? p.finishTimeMs : null,
         rank: num(p.rank, 0)
       });
     }
-    latestTick = { phase: msg.phase, serverTime: st, remainingMs: rem, players: players };
+    latestTick = {
+      phase: msg.phase,
+      serverTime: st,
+      remainingMs: rem,
+      elapsedMs: Math.max(0, num(msg.elapsedMs, 0)),
+      closing: msg.closing === true,
+      players: players
+    };
+    if (msg.phase === 'racing') {
+      /* 以 tick 同步收尾窗口与截止时间，状态广播到达前也能立刻展示 */
+      state.closing = msg.closing === true;
+      state.elapsedMs = latestTick.elapsedMs;
+      if (typeof msg.phaseEndsAt === 'number' && isFinite(msg.phaseEndsAt)) state.phaseEndsAt = msg.phaseEndsAt;
+    }
     phaseRef = { remainingMs: rem, at: perfNow() };
-    if (currentView !== 'race') return;
     if (state.phase === 'racing') {
       var tm = findPlayer(players, me.playerId);
       if (tm) speedTarget = meFinished ? 0 : tm.speed;
-      checkMeFinished();
+      if (me.joined) checkMeFinished();
     }
+    if (currentView !== 'race') return;
     updateRaceData();
   }
 
@@ -583,10 +622,12 @@
     stopControlLoop(true);
     me.joined = false;
     meFinished = false;
+    meFinishTimeMs = null;
+    meFinishRank = 0;
     wantJoin = false;
     me.playerId = '';
     lsSet(STORAGE.playerId, null);
-    engine.resetEnergy();
+    resetEngineEnergy();
     latestTick = null;
     joinError = message || '';
     joinErrorKind = 'REMOVED';
@@ -655,6 +696,8 @@
     me.joined = true;
     wantJoin = true;
     meFinished = false;
+    meFinishTimeMs = null;
+    meFinishRank = 0;
     speedTarget = 0;
     shownSpeed = 0;
     lsSet(STORAGE.clientId, me.clientId);
@@ -662,7 +705,8 @@
     lsSet(STORAGE.playerId, me.playerId);
     setJoinError('', '');
     try { if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur(); } catch (err) { /* ignore */ }
-    engine.resetEnergy();
+    clearLocalInputs();
+    resetEngineEnergy();
     try { engine.start(); } catch (err) { /* ignore */ }
     renderEngineUI();
     var toastText = '';
@@ -671,7 +715,10 @@
     else if (reconnectToastPending) toastText = '已重新连接';
     reconnectToastPending = false;
     if (toastText) showToast(toastText);
-    updateAccelVisual();
+    /* 刷新/重连恢复时可能已处于 racing 甚至已冲线，先同步一次状态 */
+    checkMeFinished();
+    updatePadLockState();
+    updateTapRateUI(perfNow(), true);
     renderView();
     syncControlLoop();
   }
@@ -700,10 +747,12 @@
     }
     if (code === 'NOT_JOINED') {
       if (me.joined) {
-        releaseAllInputs();
+        clearLocalInputs();
         stopControlLoop(true);
         me.joined = false;
         meFinished = false;
+        meFinishTimeMs = null;
+        meFinishRank = 0;
         wantJoin = false;
         me.playerId = '';
         lsSet(STORAGE.playerId, null);
@@ -732,35 +781,62 @@
     return Math.max(0, phaseRef.remainingMs - (perfNow() - phaseRef.at));
   }
 
+  function resetEngineEnergy() {
+    if (engine) engine.resetEnergy();
+  }
+
+  function formatFinishTime(ms) {
+    if (typeof ms !== 'number' || !isFinite(ms) || ms < 0) return '--:--.--';
+    var totalCs = Math.floor(ms / 10);
+    var mm = Math.floor(totalCs / 6000);
+    var ss = Math.floor((totalCs % 6000) / 100);
+    var cc = totalCs % 100;
+    return (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss + '.' + (cc < 10 ? '0' : '') + cc;
+  }
+  function playerFinishTime(p) {
+    if (!p) return null;
+    return (typeof p.finishTimeMs === 'number' && isFinite(p.finishTimeMs) && p.finishTimeMs >= 0) ? p.finishTimeMs : null;
+  }
+  function isClosingNow() {
+    return !!(state && state.phase === 'racing' && state.closing === true);
+  }
+
   function onPhaseChange(prev, next) {
     latestTick = null;
     lastTickServerTime = 0;
     meFinished = false;
+    meFinishTimeMs = null;
+    meFinishRank = 0;
     speedTarget = 0;
     shownSpeed = 0;
     speedScaleCache = '';
     trackFillCache = '';
     lastCountdownN = -1;
+    closingUiCache = '';
+    finishSubCache = '';
+    footHintCache = '';
     closeGoFlash();
+    stopControlLoop(true);
     if (next === 'lobby') {
-      releaseAllInputs();
-      engine.resetEnergy();
+      resetEngineEnergy();
       if (prev && prev !== 'lobby') { joinError = ''; joinErrorKind = ''; renderErrorBoxes(); }
       resultFillCache = '';
     } else if (next === 'countdown') {
-      releaseAllInputs();
-      engine.resetEnergy();
+      resetEngineEnergy();
       setPhaseRefFromState();
     } else if (next === 'racing') {
-      releaseAllInputs();
-      engine.resetEnergy();
+      resetEngineEnergy();
+      localTapTimes = [];
+      pendingTaps = 0;
       setPhaseRefFromState();
       if (prev === 'countdown' && me.joined) showGoFlash();
     } else if (next === 'finished') {
-      releaseAllInputs();
       stopControlLoop(true);
     }
     updatePadLockState();
+    updateClosingUI();
+    updateFootHint();
+    updateTapRateUI(perfNow(), true);
   }
 
   function closeGoFlash() {
@@ -791,29 +867,48 @@
     if (meFinished || !state || state.phase !== 'racing' || !me.joined) return;
     var fin = false;
     var rank = 0;
-    if (latestTick) {
+    var finishMs = null;
+    if (latestTick && latestTick.phase === 'racing') {
       var tm = findPlayer(latestTick.players, me.playerId);
-      if (tm && tm.finished) { fin = true; rank = tm.rank; }
+      if (tm && tm.finished) { fin = true; rank = tm.rank; finishMs = tm.finishTimeMs; }
     }
     if (!fin) {
       var sp = findPlayer(state.players, me.playerId);
-      if (sp && sp.finished) { fin = true; rank = sp.rank; }
+      if (sp && sp.finished) { fin = true; rank = sp.rank; finishMs = sp.finishTimeMs; }
     }
     if (!fin) return;
     meFinished = true;
+    meFinishRank = rank > 0 ? rank : 0;
+    meFinishTimeMs = (typeof finishMs === 'number' && isFinite(finishMs)) ? finishMs : null;
     speedTarget = 0;
-    onMeFinished(rank);
+    onMeFinished();
   }
 
-  function onMeFinished(rank) {
+  function onMeFinished() {
     stopControlLoop(true);
     buzz([25, 40, 70]);
-    setText(els.finishRank, rank > 0 ? String(rank) : '–');
-    setText(els.finishSub, '等待其他选手冲线…');
-    if (currentView === 'race' && state && state.phase === 'racing') {
-      setHidden(els.finishOverlay, false);
-    }
+    renderFinishOverlay();
+    if (currentView === 'race' && state && state.phase === 'racing') setHidden(els.finishOverlay, false);
+    updatePadLockState();
+    updateFootHint();
     updateRaceData();
+  }
+
+  function updateFinishSub(force) {
+    if (!meFinished || !els.finishSub) return;
+    var text;
+    if (isClosingNow()) {
+      var rem = remainingNow();
+      text = '等待收尾 · 还剩 ' + (rem / 1000).toFixed(1) + ' 秒';
+    } else {
+      text = '等待其他选手冲线…';
+    }
+    if (force || finishSubCache !== text) { finishSubCache = text; setText(els.finishSub, text); }
+  }
+  function renderFinishOverlay() {
+    setText(els.finishTime, formatFinishTime(meFinishTimeMs));
+    setText(els.finishRank, meFinishRank > 0 ? String(meFinishRank) : '–');
+    updateFinishSub(true);
   }
 
   function canControlNow() {
@@ -824,11 +919,38 @@
     return true;
   }
 
+  function roundShake(v) { return Math.round(clamp(v, 0, 1) * 100) / 100; }
+  function clearTapCounters() {
+    pendingTaps = 0;
+    localTapTimes = [];
+    tapRateCache = '';
+    tapFillCache = '';
+  }
+  function releasePadVisuals() {
+    padPointers.left = [];
+    padPointers.right = [];
+    padSideToggle = 0;
+    toggleClass(els.tapLeft, 'is-down', false);
+    toggleClass(els.tapRight, 'is-down', false);
+    toggleClass(els.tapLeft, 'is-hit', false);
+    toggleClass(els.tapRight, 'is-hit', false);
+    if (padHitTimers.left) { clearTimeout(padHitTimers.left); padHitTimers.left = null; }
+    if (padHitTimers.right) { clearTimeout(padHitTimers.right); padHitTimers.right = null; }
+    if (els.tapLeftRipples) els.tapLeftRipples.textContent = '';
+    if (els.tapRightRipples) els.tapRightRipples.textContent = '';
+  }
+  function clearLocalInputs() {
+    clearTapCounters();
+    releasePadVisuals();
+    updateTapRateUI(perfNow(), true);
+  }
+
   function sendControlNow() {
-    if (!canControlNow()) return;
-    var button = accelPointers.length > 0 || keyHeld;
-    var shake = Math.round(engine.getEnergy() * 100) / 100;
-    wsSend({ type: 'player:control', button: !!button, shake: clamp(shake, 0, 1) });
+    if (!canControlNow()) return false;
+    var taps = clamp(Math.floor(pendingTaps), 0, 12);
+    pendingTaps = 0;
+    var shake = engine ? roundShake(engine.getEnergy()) : 0;
+    return wsSend({ type: 'player:control', taps: taps, shake: clamp(shake, 0, 1) });
   }
   function controlTick() {
     if (!controlTimer) return;
@@ -840,21 +962,22 @@
     if (!canControlNow()) return;
     controlTimer = setInterval(controlTick, CONTROL_INTERVAL_MS);
     controlTick();
-    updateAccelVisual();
   }
   function stopControlLoop(resetInputs) {
     if (controlTimer) { clearInterval(controlTimer); controlTimer = null; }
     if (resetInputs) {
-      releaseAllInputs();
-      if (engine) engine.resetEnergy();
+      clearTapCounters();
+      releasePadVisuals();
+      resetEngineEnergy();
       updateEnergyUI();
+      updateTapRateUI(perfNow(), true);
     }
-    updateAccelVisual();
+    updatePadLockState();
   }
   function syncControlLoop() {
     if (canControlNow()) {
       if (!controlTimer) startControlLoop();
-    } else if (controlTimer || accelPointers.length > 0 || keyHeld) {
+    } else if (controlTimer || pendingTaps > 0) {
       stopControlLoop(true);
     }
   }
@@ -895,14 +1018,24 @@
       speedTarget = 0;
       speedScaleCache = '';
       trackFillCache = '';
+      closingUiCache = '';
+      finishSubCache = '';
+      footHintCache = '';
+      tapRateCache = '';
+      tapFillCache = '';
       closeGoFlash();
     } else {
       closeGoFlash();
       setHidden(els.finishOverlay, true);
       setHidden(els.countdownOverlay, true);
+      setHidden(els.closingBanner, true);
     }
     if (view !== 'boot') { els.view_boot.dataset.mode = 'none'; }
     renderEngineUI();
+    updateClosingUI();
+    updateFootHint();
+    updatePadLockState();
+    updateTapRateUI(perfNow(), true);
   }
 
   function renderCurrentView() {
@@ -954,8 +1087,8 @@
     var phase = state ? state.phase : 'lobby';
     if (phase === 'finished') {
       setText(els.waitKicker, 'ROUND COMPLETE');
-      setText(els.waitTitle, '本轮即将结束');
-      setText(els.waitSub, '马上开始下一轮，请留在本页等待');
+      setText(els.waitTitle, '即将开始下一轮');
+      setText(els.waitSub, '本轮成绩展示中，稍后自动回到大厅，请留在本页等待');
       setHidden(els.waitTimer, false);
     } else {
       setText(els.waitKicker, 'ROUND IN PROGRESS');
@@ -1084,26 +1217,26 @@
 
   /* ---------------- 体感状态 UI ---------------- */
   var SENSE_INFO = {
-    idle: { label: '进入赛场后即可开启体感', btn: '', hint: '点按蓄力' },
-    insecure: { label: '当前连接不支持体感', btn: '', hint: '点按蓄力' },
-    unsupported: { label: '当前浏览器不支持体感，请使用按住加速 / 点按蓄力', btn: '', hint: '点按蓄力' },
-    prompt: { label: '开启体感后即可摇一摇', btn: '开启体感', hint: '点按蓄力' },
-    requesting: { label: '正在请求体感权限…', btn: '', hint: '点按蓄力' },
-    denied: { label: '未获得体感权限，已保留按住加速 / 点按蓄力；可再次点击重试', btn: '重新授权', hint: '点按蓄力' },
-    listening: { label: '正在等待体感数据…', btn: '', hint: '点按蓄力' },
-    active: { label: '体感已开启，摇一摇手机试试！', btn: '', hint: '摇一摇手机 或 点按蓄力' },
-    'no-events': { label: '未检测到体感数据，设备可能不支持；请使用按住加速 / 点按蓄力', btn: '重试体感', hint: '点按蓄力' }
+    idle: { label: '进入赛场后即可开启体感', btn: '', hint: '无体感时点右侧按钮蓄力' },
+    insecure: { label: '当前连接不支持体感', btn: '', hint: '点「手动蓄力」或用 S 键' },
+    unsupported: { label: '当前浏览器不支持体感，连点加速照常可用', btn: '', hint: '点「手动蓄力」为摇一摇加成' },
+    prompt: { label: '开启体感后即可摇一摇', btn: '开启体感', hint: '也可点「手动蓄力」' },
+    requesting: { label: '正在请求体感权限…', btn: '', hint: '等待授权中…' },
+    denied: { label: '未获得体感权限，可重试；连点加速 + 手动蓄力照常可用', btn: '重新授权', hint: '点「手动蓄力」为摇一摇加成' },
+    listening: { label: '正在等待体感数据…', btn: '', hint: '可先点「手动蓄力」' },
+    active: { label: '体感已开启，摇一摇手机加成！', btn: '', hint: '摇一摇手机加成中' },
+    'no-events': { label: '未检测到体感数据，设备可能不支持；请用连点加速 + 手动蓄力', btn: '重试体感', hint: '点「手动蓄力」为摇一摇加成' }
   };
   var SENSE_TIPS = {
-    idle: '摇一摇手机，能量越高开跑后冲得越快。现在就可以试一下！',
-    insecure: '当前连接不支持体感，可点按「蓄力」测试；比赛中用按住加速 + 点按蓄力。',
-    unsupported: '当前浏览器不支持体感，请用「点按蓄力测试」熟悉节奏，比赛中按住加速 + 点按蓄力。',
+    idle: '摇一摇手机，能量越高开跑后加成越多。现在就可以试一下！',
+    insecure: '当前连接不支持体感：连点加速照常可用；开跑后可点「手动蓄力」获得摇一摇加成。',
+    unsupported: '当前浏览器不支持体感：连点加速照常可用；开跑后可点「手动蓄力」获得摇一摇加成。',
     prompt: '点击右侧「开启体感」，在系统弹窗中允许访问动作与方向后即可摇一摇。',
     requesting: '请在系统弹窗中允许访问动作与方向。',
-    denied: '未获得体感权限：可点击「重新授权」重试，或直接用「点按蓄力」测试与比赛。',
+    denied: '未获得体感权限：可点击「重新授权」重试；连点加速与「手动蓄力」照常可用。',
     listening: '正在等待体感数据…你也可以先点按「蓄力」测试手感。',
-    active: '体感已开启！现在摇一摇手机试试，能量越高开跑后冲得越快。',
-    'no-events': '未检测到体感数据，设备或浏览器可能不支持；请使用「点按蓄力测试」，比赛中按住加速 + 点按蓄力。'
+    active: '体感已开启！现在摇一摇手机试试，能量越高开跑后加成越多。',
+    'no-events': '未检测到体感数据，设备或浏览器可能不支持；可用「点按蓄力测试」或比赛中的「手动蓄力」。'
   };
 
   function renderEngineUI() {
@@ -1125,19 +1258,51 @@
     var notes = document.querySelectorAll('[data-insecure]');
     for (var i = 0; i < notes.length; i++) setHidden(notes[i], !insecure);
     setText(els.raceEnergyHint, info.hint);
-    var foot;
-    if (insecure) foot = '当前连接不支持体感：按住加速 + 点按蓄力';
-    else if (st === 'active') foot = '按住加速 + 摇一摇，组合冲刺更快';
-    else foot = '按住加速 + 点按蓄力，组合冲刺更快';
-    setText(els.raceFootHint, foot);
-    setText(els.padChargeEn, st === 'active' ? 'TAP / SHAKE' : 'TAP TO CHARGE');
+    if (els.energyStrip) {
+      var sensorState = st === 'active' ? 'active' : 'idle';
+      if (els.energyStrip.dataset.sensor !== sensorState) els.energyStrip.dataset.sensor = sensorState;
+    }
+    updateFootHint();
   }
 
   /* ---------------- 等待大厅 / 比赛 HUD ---------------- */
   function updatePadLockState() {
     var locked = !(state && state.phase === 'racing' && !meFinished);
-    toggleClass(els.padAccel, 'is-locked', locked);
-    toggleClass(els.padCharge, 'is-locked', locked);
+    toggleClass(els.tapLeft, 'is-locked', locked);
+    toggleClass(els.tapRight, 'is-locked', locked);
+    toggleClass(els.btnCharge, 'is-locked', locked);
+  }
+
+  function updateFootHint() {
+    if (!els.raceFootHint) return;
+    var st = engine ? engine.getStatus() : 'unsupported';
+    var closing = isClosingNow();
+    var text;
+    if (state && state.phase === 'racing') {
+      if (meFinished) text = closing ? '已冲线 · 等待收尾结束' : '已冲线 · 等待其他选手冲线';
+      else if (closing) text = '最后机会！继续连点冲线，仍按冲线时间排名';
+      else if (st === 'insecure') text = '连点加速 · 无体感时点「手动蓄力」加成';
+      else if (st === 'active') text = '连点加速 · 摇一摇手机加成更快';
+      else text = '左右交替连点加速 · 摇一摇或手动蓄力加成';
+    } else {
+      text = '左右交替连点加速 · 摇一摇加成更快';
+    }
+    if (footHintCache !== text) { footHintCache = text; setText(els.raceFootHint, text); }
+  }
+
+  function updateClosingUI() {
+    if (!state || !els.closingBanner) return;
+    var racing = state.phase === 'racing';
+    var closing = isClosingNow();
+    var showBanner = racing && closing && !meFinished && currentView === 'race';
+    if (els.closingBanner.hidden === showBanner) els.closingBanner.hidden = !showBanner;
+    if (showBanner) setText(els.closingLeft, (remainingNow() / 1000).toFixed(1));
+    var key = (state.phase || '') + '|' + (closing ? 'closing' : 'normal') + '|' + (meFinished ? 'me-finished' : 'me-running') + '|' + (currentView || '');
+    if (closingUiCache !== key) {
+      closingUiCache = key;
+      updateFootHint();
+      updatePadLockState();
+    }
   }
 
   function renderRaceStatic() {
@@ -1151,7 +1316,11 @@
     var showCountdown = phase === 'countdown' && currentView === 'race';
     setHidden(els.countdownOverlay, !showCountdown);
     if (showCountdown) updateCountdownUI();
-    setHidden(els.finishOverlay, !(phase === 'racing' && meFinished && currentView === 'race'));
+    var showFinish = phase === 'racing' && meFinished && currentView === 'race';
+    setHidden(els.finishOverlay, !showFinish);
+    if (showFinish) renderFinishOverlay();
+    updateClosingUI();
+    updateFootHint();
   }
 
   function updateCountdownUI() {
@@ -1219,14 +1388,15 @@
     if (!state) return;
     var phase = state.phase;
     var stateMe = findPlayer(state.players, me.playerId);
-    var tickMe = latestTick ? findPlayer(latestTick.players, me.playerId) : null;
-    var total = latestTick ? latestTick.players.length : state.players.length;
+    var tickMe = (latestTick && latestTick.phase === state.phase) ? findPlayer(latestTick.players, me.playerId) : null;
+    var total = (latestTick && latestTick.phase === state.phase) ? latestTick.players.length : state.players.length;
     var name = stateMe ? stateMe.name : me.name;
     var color = safeColor(stateMe ? stateMe.color : me.color, '#FF6A3D');
     applyMeTheme(color);
     setText(els.raceName, name || '选手');
     setText(els.raceRound, '第 ' + (state.round || 0) + ' 轮');
     setText(els.raceDistTotal, String(raceDistance()));
+    setText(els.trackFinishLabel, String(raceDistance()));
     setText(els.raceTotal, '/ 共 ' + Math.max(0, total) + ' 人');
     var rank = 0, dist = 0, fin = false;
     if (phase === 'racing') {
@@ -1240,13 +1410,16 @@
     if (trackFillCache !== pctStr) { trackFillCache = pctStr; els.trackFill.style.width = pctStr + '%'; }
     ensureTrackMarkers();
     updateMarkerPositions();
-    if (meFinished && phase === 'racing') {
-      setHidden(els.finishOverlay, false);
-      var fr = rank > 0 ? rank : (stateMe && stateMe.rank ? stateMe.rank : 0);
-      setText(els.finishRank, fr > 0 ? String(fr) : '–');
-    }
     updatePadLockState();
-    if (phase === 'racing' && fin && !meFinished) checkMeFinished();
+    updateClosingUI();
+    updateFootHint();
+    if (phase === 'racing' && fin && !meFinished) { checkMeFinished(); return; }
+    if (meFinished && phase === 'racing' && currentView === 'race') {
+      setHidden(els.finishOverlay, false);
+      setText(els.finishTime, formatFinishTime(meFinishTimeMs));
+      setText(els.finishRank, meFinishRank > 0 ? String(meFinishRank) : (rank > 0 ? String(rank) : '–'));
+      updateFinishSub();
+    }
   }
 
   function renderResult() {
@@ -1257,19 +1430,30 @@
     applyMeTheme(color);
     var total = state.players.length;
     var rank = meP ? meP.rank : 0;
+    var finished = !!(meP && meP.finished === true);
+    var finishMs = finished ? playerFinishTime(meP) : null;
     var dist = meP ? clamp(meP.distance, 0, raceDistance()) : 0;
+    var distText = dist.toFixed(1);
+    var formatted = finished ? (finishMs !== null ? formatFinishTime(finishMs) : '—') : '';
+    var rankText = rank > 0 ? String(rank) : '–';
     setText(els.resultRound, '第 ' + (state.round || 0) + ' 轮');
-    setText(els.resultRank, rank > 0 ? String(rank) : '–');
-    setText(els.resultRankEcho, rank > 0 ? String(rank) : '–');
+    setText(els.resultKicker, finished ? 'PHOTO FINISH · 官方成绩' : 'OFFICIAL RESULT · 官方成绩');
+    setText(els.resultTitle, finished ? '冲线！' : ('第 ' + rankText + ' 名'));
+    setText(els.resultRank, rankText);
+    setText(els.resultRankEcho, rankText);
     setText(els.resultTotal, String(total));
-    setText(els.resultDistance, dist.toFixed(1));
+    setText(els.resultDistance, distText);
     setText(els.resultDistTotal, String(raceDistance()));
+    setText(els.resultFinishTime, finished ? formatted : '未完赛');
+    toggleClass(els.resultFinishCard, 'is-unfinished', !finished);
     setText(els.resultName, meName);
+    setText(els.resultSub, finished ? ('冲线用时 ' + formatted + ' · 共 ' + total + ' 位骑手') : ('未完赛 · 距离 ' + distText + ' m'));
     els.resultDot.style.background = color;
-    els.resultDot.style.boxShadow = '0 0 9px ' + color;
-    var tier = rank === 1 ? 'gold' : rank === 2 ? 'silver' : rank === 3 ? 'bronze' : 'none';
+    els.resultDot.style.boxShadow = '0 0 0 1.5px rgba(255, 255, 255, 0.7), 0 0 9px ' + color;
+    els.resultHero.dataset.finished = finished ? 'true' : 'false';
+    var tier = finished && rank === 1 ? 'gold' : finished && rank === 2 ? 'silver' : finished && rank === 3 ? 'bronze' : 'none';
     if (els.resultHero.dataset.tier !== tier) els.resultHero.dataset.tier = tier;
-    var medal = rank === 1 ? '冠军' : rank === 2 ? '亚军' : rank === 3 ? '季军' : '';
+    var medal = finished && rank === 1 ? '冠军' : finished && rank === 2 ? '亚军' : finished && rank === 3 ? '季军' : '';
     if (medal) { setHidden(els.resultMedal, false); setText(els.resultMedal, medal); } else setHidden(els.resultMedal, true);
     renderResultList();
     resultFillCache = '';
@@ -1287,9 +1471,13 @@
     });
     for (var i = 0; i < sorted.length; i++) {
       var p = sorted[i];
+      var pFin = p.finished === true;
+      var pMs = pFin ? playerFinishTime(p) : null;
+      var pDist = clamp(p.distance, 0, raceDistance()).toFixed(1);
       var li = document.createElement('li');
-      li.className = 'result-row' + (p.id === me.playerId ? ' is-me' : '') + (p.connected ? '' : ' is-offline');
+      li.className = 'result-row' + (p.id === me.playerId ? ' is-me' : '') + (p.connected ? '' : ' is-offline') + (pFin ? ' is-finished' : ' is-unfinished');
       li.dataset.rank = String(p.rank || '');
+      li.dataset.finished = pFin ? 'true' : 'false';
       li.style.setProperty('--c', safeColor(p.color, '#8A97B8'));
       var rk = document.createElement('span');
       rk.className = 'result-row-rank';
@@ -1309,8 +1497,8 @@
         li.appendChild(tag);
       }
       var ds = document.createElement('span');
-      ds.className = 'result-row-dist';
-      ds.textContent = clamp(p.distance, 0, raceDistance()).toFixed(1) + ' m';
+      ds.className = 'result-row-res' + (pFin ? ' is-finished' : ' is-unfinished');
+      ds.textContent = pFin ? ('冲线 ' + (pMs !== null ? formatFinishTime(pMs) : '—')) : ('未完赛 · ' + pDist + ' m');
       li.appendChild(ds);
       list.appendChild(li);
     }
@@ -1322,8 +1510,8 @@
   function energyColor(e) {
     var t = clamp(e, 0, 1);
     var from, to, k;
-    if (t < 0.5) { from = [46, 217, 255]; to = [255, 228, 92]; k = t / 0.5; }
-    else { from = [255, 228, 92]; to = [255, 106, 61]; k = (t - 0.5) / 0.5; }
+    if (t < 0.5) { from = [111, 231, 176]; to = [246, 196, 83]; k = t / 0.5; }
+    else { from = [246, 196, 83]; to = [255, 122, 77]; k = (t - 0.5) / 0.5; }
     return 'rgb(' + Math.round(from[0] + (to[0] - from[0]) * k) + ',' + Math.round(from[1] + (to[1] - from[1]) * k) + ',' + Math.round(from[2] + (to[2] - from[2]) * k) + ')';
   }
   function applyRing(ring, pct, color, numEl) {
@@ -1340,11 +1528,35 @@
     var color = energyColor(energy);
     applyRing(els.lobbyRing, pct, color, els.lobbyEnergyNum);
     applyRing(els.raceRing, pct, color, els.raceEnergyNum);
-    applyRing(els.chargeRing, pct, color, null);
+  }
+
+  function computeLocalTapRate(now) {
+    var win = tapWindowMs();
+    var cutoff = now - win;
+    while (localTapTimes.length > 0 && localTapTimes[0] < cutoff) localTapTimes.shift();
+    var raw = localTapTimes.length / (win / 1000);
+    return clamp(raw, 0, config.tapRateCap || 8);
+  }
+  function tapWindowMs() {
+    return (config.tapWindowMs && config.tapWindowMs > 0) ? config.tapWindowMs : 750;
+  }
+  function updateTapRateUI(now, force) {
+    if (!els.raceTapRate) return;
+    var rate = 0;
+    if (state && state.phase === 'racing' && !meFinished) {
+      rate = computeLocalTapRate(now);
+    } else if (force || !state || state.phase !== 'racing') {
+      localTapTimes = [];
+    }
+    var rateStr = (Math.round(rate * 10) / 10).toFixed(1) + ' 次/秒';
+    if (tapRateCache !== rateStr) { tapRateCache = rateStr; setText(els.raceTapRate, rateStr); }
+    var cap = config.tapRateCap || 8;
+    var f = (Math.round(clamp(rate / cap, 0, 1) * 100) / 100).toFixed(2);
+    if (tapFillCache !== f) { tapFillCache = f; els.tapFill.style.transform = 'scaleX(' + f + ')'; }
   }
 
   function renderSpeedValue() {
-    var kmh = Math.round(shownSpeed * (config.maxSpeedMps || 9.5) * 3.6);
+    var kmh = Math.round(shownSpeed * (config.maxSpeedMps || 8.5) * 3.6);
     setText(els.raceSpeed, String(kmh));
     var f = clamp(shownSpeed, 0, 1);
     var fStr = (Math.round(f * 200) / 200).toFixed(3);
@@ -1360,25 +1572,33 @@
     if (phase === 'countdown') {
       setText(els.timerCap, '起跑倒计时');
       toggleClass(els.timerBlock, 'is-urgent', false);
+      toggleClass(els.timerBlock, 'is-closing', false);
+      if (els.closingBanner && !els.closingBanner.hidden) els.closingBanner.hidden = true;
       setHidden(els.countdownOverlay, false);
       updateCountdownUI();
       var remC = remainingNow();
       setText(els.raceTimer, (remC / 1000).toFixed(1));
       shownSpeed = 0;
       renderSpeedValue();
+      updateTapRateUI(now, false);
       return;
     }
     setHidden(els.countdownOverlay, true);
     if (phase !== 'racing') return;
     var remaining = remainingNow();
-    setText(els.timerCap, meFinished ? '已冲线' : '剩余时间');
+    var closing = isClosingNow();
+    setText(els.timerCap, closing ? '收尾冲刺' : (meFinished ? '已冲线' : '剩余时间'));
     setText(els.raceTimer, (remaining / 1000).toFixed(1));
-    toggleClass(els.timerBlock, 'is-urgent', !meFinished && remaining <= 5000 && remaining > 0);
+    toggleClass(els.timerBlock, 'is-urgent', !closing && remaining <= 5000 && remaining > 0);
+    toggleClass(els.timerBlock, 'is-closing', closing);
     var target = meFinished ? 0 : speedTarget;
     var k = 1 - Math.exp(-dt * 14);
     shownSpeed += (target - shownSpeed) * k;
     if (Math.abs(target - shownSpeed) < 0.0008) shownSpeed = target;
     renderSpeedValue();
+    updateTapRateUI(now, false);
+    updateClosingUI();
+    if (meFinished) updateFinishSub(false);
   }
 
   function updateResultFrame() {
@@ -1445,6 +1665,9 @@
     var anchorRect = anchor.getBoundingClientRect();
     var x = anchorRect.left + anchorRect.width / 2 - layerRect.left;
     var y = anchorRect.top - layerRect.top - 2;
+    /* 避免靠近屏幕边缘的锚点让飘字被裁切 */
+    x = clamp(x, 52, Math.max(52, layerRect.width - 52));
+    if (y < 6) y = 6;
     while (layer.childElementCount >= 6) layer.removeChild(layer.firstChild);
     var span = document.createElement('span');
     span.className = 'float-pop' + (isTap ? ' is-tap' : '');
@@ -1466,8 +1689,8 @@
     var label = isTap ? '蓄力 +' + gainPct : '摇动 +' + gainPct;
     if (currentView === 'race') {
       pulseElement(els.raceRing);
-      if (isTap) retriggerClass(els.padCharge, 'is-tapped', 280);
-      spawnFloat(els.raceFx, isTap ? els.padCharge : els.raceRing, label, isTap);
+      if (isTap) retriggerClass(els.btnCharge, 'is-tapped', 280);
+      spawnFloat(els.raceFx, isTap ? els.btnCharge : els.raceRing, label, isTap);
       if (canControlNow() && !controlTimer) startControlLoop();
     } else {
       pulseElement(els.lobbyRing);
@@ -1477,12 +1700,9 @@
 
   function chargeOnce(source) {
     if (!engine) return;
-    var wasRunning = !!controlTimer;
     engine.manualShake(source || 'tap');
-    if (currentView === 'race' && canControlNow()) {
-      if (controlTimer) { if (wasRunning) sendControlNow(); }
-      else startControlLoop();
-    }
+    /* manualShake 会同步触发 handleShakeSignal：在可操控时立即开始/刷新控制循环 */
+    if (currentView === 'race' && canControlNow() && !controlTimer) startControlLoop();
   }
 
   function denyPad(pad) {
@@ -1494,59 +1714,114 @@
     denyTimers[pad.id] = setTimeout(function () { pad.classList.remove('is-deny'); denyTimers[pad.id] = null; }, 300);
   }
 
-  function updateAccelVisual() {
-    if (!els.padAccel) return;
-    var pressed = canControlNow() && (accelPointers.length > 0 || keyHeld);
-    toggleClass(els.padAccel, 'is-pressed', pressed);
-    setText(els.padAccelLabel, pressed ? '加速中！' : '按住加速');
-    var aria = pressed ? 'true' : 'false';
-    if (els.padAccel.getAttribute('aria-pressed') !== aria) els.padAccel.setAttribute('aria-pressed', aria);
+  /* ---------------- 连点输入（左右加速区 / 键盘） ---------------- */
+  function onPreventDefault(e) { try { e.preventDefault(); } catch (err) { /* ignore */ } }
+
+  function flashPadHit(pad) {
+    if (!pad) return;
+    pad.classList.remove('is-hit');
+    void pad.offsetWidth;
+    pad.classList.add('is-hit');
+    var key = pad === els.tapLeft ? 'left' : 'right';
+    if (padHitTimers[key]) clearTimeout(padHitTimers[key]);
+    padHitTimers[key] = setTimeout(function () { pad.classList.remove('is-hit'); padHitTimers[key] = null; }, 190);
   }
 
-  function releaseAllInputs() {
-    if (accelPointers.length > 0) {
-      for (var i = 0; i < accelPointers.length; i++) {
-        var id = accelPointers[i];
-        try {
-          if (els.padAccel && els.padAccel.hasPointerCapture && els.padAccel.hasPointerCapture(id)) els.padAccel.releasePointerCapture(id);
-        } catch (err) { /* ignore */ }
-      }
-      accelPointers = [];
+  function spawnRipple(pad, ripples, clientX, clientY) {
+    if (!pad || !ripples) return;
+    while (ripples.childElementCount >= 4) ripples.removeChild(ripples.firstChild);
+    var rect = pad.getBoundingClientRect();
+    var x = clientX;
+    var y = clientY;
+    if (typeof x !== 'number' || typeof y !== 'number' || (x === 0 && y === 0)) {
+      x = rect.left + rect.width / 2;
+      y = rect.top + rect.height * 0.45;
     }
-    keyHeld = false;
-    updateAccelVisual();
+    x = clamp(x - rect.left, 0, rect.width);
+    y = clamp(y - rect.top, 0, rect.height);
+    var span = document.createElement('span');
+    span.className = 'tap-ripple';
+    span.style.left = Math.round(x) + 'px';
+    span.style.top = Math.round(y) + 'px';
+    ripples.appendChild(span);
+    setTimeout(function () { if (span.parentNode) span.parentNode.removeChild(span); }, 400);
   }
 
-  function onAccelPointerDown(e) {
+  /** 每次真实点击（pointerdown / 键盘 / 辅助技术）只计 1 次 tap；持续按压不会重复触发。 */
+  function registerTap(pad, clientX, clientY, source) {
+    if (!canControlNow()) {
+      denyPad(pad || els.tapLeft);
+      return false;
+    }
+    var now = perfNow();
+    pendingTaps = Math.min(12, pendingTaps + 1);
+    localTapTimes.push(now);
+    var win = tapWindowMs();
+    while (localTapTimes.length > 0 && localTapTimes[0] < now - win) localTapTimes.shift();
+    var hitPad = pad;
+    if (!hitPad) {
+      /* 键盘触发：左右交替给出视觉反馈 */
+      hitPad = (padSideToggle++ % 2 === 0) ? els.tapLeft : els.tapRight;
+      flashPadHit(hitPad);
+      spawnRipple(hitPad, hitPad === els.tapRight ? els.tapRightRipples : els.tapLeftRipples, null, null);
+      spawnFloat(els.raceFx, hitPad, '+1', true);
+    } else {
+      flashPadHit(hitPad);
+      spawnRipple(hitPad, hitPad === els.tapRight ? els.tapRightRipples : els.tapLeftRipples, clientX, clientY);
+      spawnFloat(els.raceFx, hitPad, '+1', true);
+    }
+    if (!controlTimer) startControlLoop();
+    updateTapRateUI(now, false);
+    if (source === 'pointer') buzz(6);
+    return true;
+  }
+
+  function onPadPointerDown(e, side) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    try { e.preventDefault(); } catch (err) { /* ignore */ }
+    onPreventDefault(e);
     windowFocused = true;
-    if (!canControlNow()) { denyPad(els.padAccel); return; }
+    var pad = side === 'right' ? els.tapRight : els.tapLeft;
+    if (!canControlNow()) { denyPad(pad); return; }
     var id = e.pointerId;
-    try { els.padAccel.setPointerCapture(id); } catch (err) { /* ignore */ }
-    if (accelPointers.indexOf(id) === -1) accelPointers.push(id);
-    updateAccelVisual();
-    if (!controlTimer) startControlLoop(); else sendControlNow();
-    if (accelPointers.length === 1) buzz(12);
+    var ids = padPointers[side];
+    if (ids.indexOf(id) === -1) ids.push(id);
+    try { pad.setPointerCapture(id); } catch (err) { /* ignore */ }
+    pad.classList.add('is-down');
+    registerTap(pad, e.clientX, e.clientY, 'pointer');
   }
-  function onAccelPointerEnd(e) {
+  function onPadPointerEnd(e, side) {
+    var pad = side === 'right' ? els.tapRight : els.tapLeft;
     var id = e.pointerId;
-    var idx = accelPointers.indexOf(id);
-    if (idx === -1) return;
-    accelPointers.splice(idx, 1);
-    try {
-      if (els.padAccel.hasPointerCapture && els.padAccel.hasPointerCapture(id)) els.padAccel.releasePointerCapture(id);
-    } catch (err) { /* ignore */ }
-    updateAccelVisual();
-    if (accelPointers.length === 0 && controlTimer) sendControlNow();
+    var ids = padPointers[side];
+    var idx = ids.indexOf(id);
+    if (idx !== -1) ids.splice(idx, 1);
+    try { if (pad.hasPointerCapture && pad.hasPointerCapture(id)) pad.releasePointerCapture(id); } catch (err) { /* ignore */ }
+    if (ids.length === 0) pad.classList.remove('is-down');
   }
-  function onAccelContext(e) { try { e.preventDefault(); } catch (err) { /* ignore */ } }
+  function onPadKeyDown(e, side) {
+    var key = e.key || '';
+    if (key !== 'Enter') return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    var pad = side === 'right' ? els.tapRight : els.tapLeft;
+    registerTap(pad, null, null, 'key');
+  }
+  function onPadClick(e) {
+    /* 指针点击已由 pointerdown 计数；仅辅助技术产生的 detail=0 click 在这里补计 */
+    onPreventDefault(e);
+    if (e.detail !== 0) return;
+    if (!canControlNow()) return;
+    windowFocused = true;
+    registerTap(null, null, null, 'at');
+  }
+  function onPadContext(e) { onPreventDefault(e); }
 
   function onChargePointerDown(e) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     try { e.preventDefault(); } catch (err) { /* ignore */ }
     windowFocused = true;
-    if (!canControlNow()) { denyPad(els.padCharge); return; }
+    if (!canControlNow()) { denyPad(els.btnCharge); return; }
     chargeOnce('tap');
   }
   function onChargeClick(e) {
@@ -1561,11 +1836,12 @@
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     try { e.preventDefault(); } catch (err) { /* ignore */ }
     if (currentView !== 'lobby' || hiddenFlag) return;
+    if (!engine) return;
     engine.manualShake('tap');
   }
   function onLobbyTapClick(e) {
     if (e.detail !== 0) return;
-    if (currentView !== 'lobby') return;
+    if (currentView !== 'lobby' || !engine) return;
     engine.manualShake('tap');
   }
 
@@ -1577,62 +1853,64 @@
       p.then(function (ok) {
         if (ok === true && engine.getStatus() === 'active') showToast('体感已开启');
         else if (ok === true && engine.getStatus() === 'listening') showToast('正在检测体感数据…');
-        else if (ok === false && engine.getCapability() === 'permission' && engine.getStatus() === 'denied') showToast('未获得体感权限，可继续使用按住加速 / 点按蓄力');
+        else if (ok === false && engine.getCapability() === 'permission' && engine.getStatus() === 'denied') showToast('未获得体感权限，可继续使用连点加速 / 手动蓄力');
       }, function () { /* ignore */ });
     }
   }
 
-  /* ---------------- 键盘（桌面测试） ---------------- */
+  /* ---------------- 键盘（桌面调试 / 辅助） ---------------- */
   function isEditableTarget(t) {
     if (!t || !t.tagName) return false;
     var tag = t.tagName.toUpperCase();
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable === true;
+  }
+  function isTapKey(e) {
+    var code = e.code || '';
+    var key = e.key || '';
+    return code === 'Space' || code === 'KeyJ' || code === 'KeyF' || key === ' ' || key === 'Spacebar' || key === 'j' || key === 'J' || key === 'f' || key === 'F';
   }
   function onKeyDown(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (isEditableTarget(e.target)) return;
     var code = e.code || '';
     var key = e.key || '';
-    var isAccel = code === 'Space' || code === 'ArrowUp' || key === ' ' || key === 'Spacebar' || key === 'ArrowUp';
-    var isShake = code === 'KeyS' || key === 's' || key === 'S';
-    if (isAccel) {
-      if (currentView !== 'race') return;
+    var target = e.target;
+    /* 焦点在手动蓄力 / 大厅蓄力测试按钮上：只蓄力一次，持续按压不连发 */
+    if (target === els.btnCharge && (code === 'Space' || code === 'Enter' || key === ' ' || key === 'Enter')) {
       e.preventDefault();
       if (e.repeat) return;
       windowFocused = true;
-      if (!canControlNow()) return;
-      if (!keyHeld) {
-        keyHeld = true;
-        updateAccelVisual();
-        if (!controlTimer) startControlLoop(); else sendControlNow();
-        buzz(12);
-      }
+      if (currentView === 'race' && canControlNow()) chargeOnce('key');
+      else denyPad(els.btnCharge);
       return;
     }
+    if (target === els.lobbyTapBtn && (code === 'Space' || code === 'Enter' || key === ' ' || key === 'Enter')) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (currentView === 'lobby' && engine) engine.manualShake('key');
+      return;
+    }
+    if (isTapKey(e)) {
+      if (currentView !== 'race') return;
+      e.preventDefault();
+      if (e.repeat) return; /* 持续按压（自动重复）不会连续产生 tap */
+      windowFocused = true;
+      if (!canControlNow()) { denyPad(els.tapLeft); return; }
+      registerTap(null, null, null, 'key');
+      return;
+    }
+    var isShake = code === 'KeyS' || key === 's' || key === 'S';
     if (isShake) {
       if (e.repeat) return;
       if (currentView === 'race') {
         e.preventDefault();
-        if (!canControlNow()) return;
         windowFocused = true;
+        if (!canControlNow()) { denyPad(els.btnCharge); return; }
         chargeOnce('key');
       } else if (currentView === 'lobby') {
         e.preventDefault();
-        chargeOnce('key');
+        if (engine) engine.manualShake('key');
       }
-    }
-  }
-  function onKeyUp(e) {
-    if (isEditableTarget(e.target)) return;
-    var code = e.code || '';
-    var key = e.key || '';
-    var isAccel = code === 'Space' || code === 'ArrowUp' || key === ' ' || key === 'Spacebar' || key === 'ArrowUp';
-    if (!isAccel) return;
-    if (currentView === 'race') e.preventDefault();
-    if (keyHeld) {
-      keyHeld = false;
-      updateAccelVisual();
-      if (controlTimer) sendControlNow();
     }
   }
 
@@ -1640,23 +1918,17 @@
   function onWindowBlur() {
     if (!windowFocused) return;
     windowFocused = false;
-    releaseAllInputs();
-    if (engine) engine.resetEnergy();
-    syncControlLoop();
-    updateAccelVisual();
+    /* 失焦：停发控制包并清零 taps 与能量，回焦后恢复 */
+    stopControlLoop(true);
   }
   function onWindowFocus() {
     windowFocused = true;
-    if (!engine) return;
     if (canControlNow() && !controlTimer) startControlLoop();
   }
   function onVisibilityChange() {
     hiddenFlag = !!document.hidden;
     if (hiddenFlag) {
-      releaseAllInputs();
-      if (engine) engine.resetEnergy();
-      syncControlLoop();
-      updateAccelVisual();
+      stopControlLoop(true);
     } else {
       lastFrameAt = perfNow();
       ensureConnectedSoon();
@@ -1665,7 +1937,6 @@
   }
   function onPageHide() {
     unloading = true;
-    releaseAllInputs();
     stopControlLoop(true);
     clearPing();
     clearConnectWatchdog();
@@ -1703,10 +1974,12 @@
     stopControlLoop(true);
     me.joined = false;
     meFinished = false;
+    meFinishTimeMs = null;
+    meFinishRank = 0;
     wantJoin = false;
     me.playerId = '';
     lsSet(STORAGE.playerId, null);
-    if (engine) engine.resetEnergy();
+    resetEngineEnergy();
     setJoinError('', '');
     showToast('已退出赛场');
     renderView();
@@ -1723,6 +1996,19 @@
   }
 
   /* ---------------- 事件绑定 ---------------- */
+  function bindTapPad(pad, side) {
+    if (!pad) return;
+    pad.addEventListener('pointerdown', function (e) { onPadPointerDown(e, side); });
+    pad.addEventListener('pointerup', function (e) { onPadPointerEnd(e, side); });
+    pad.addEventListener('pointercancel', function (e) { onPadPointerEnd(e, side); });
+    pad.addEventListener('lostpointercapture', function (e) { onPadPointerEnd(e, side); });
+    pad.addEventListener('keydown', function (e) { onPadKeyDown(e, side); });
+    pad.addEventListener('click', onPadClick);
+    pad.addEventListener('contextmenu', onPadContext);
+    pad.addEventListener('dragstart', onPadContext);
+    pad.addEventListener('selectstart', onPadContext);
+  }
+
   function bindEvents() {
     els.joinForm.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -1735,29 +2021,22 @@
     els.lobbySenseBtn.addEventListener('click', function () { requestMotionFromGesture(); });
     els.lobbyTapBtn.addEventListener('pointerdown', onLobbyTapDown);
     els.lobbyTapBtn.addEventListener('click', onLobbyTapClick);
-    els.lobbyTapBtn.addEventListener('contextmenu', onAccelContext);
-    els.lobbyTapBtn.addEventListener('dragstart', onAccelContext);
+    els.lobbyTapBtn.addEventListener('contextmenu', onPadContext);
+    els.lobbyTapBtn.addEventListener('dragstart', onPadContext);
     els.btnLeave.addEventListener('click', onLeaveClick);
     els.bootAction.addEventListener('click', onTakeoverContinue);
 
-    els.padAccel.addEventListener('pointerdown', onAccelPointerDown);
-    els.padAccel.addEventListener('pointerup', onAccelPointerEnd);
-    els.padAccel.addEventListener('pointercancel', onAccelPointerEnd);
-    els.padAccel.addEventListener('lostpointercapture', onAccelPointerEnd);
-    els.padAccel.addEventListener('contextmenu', onAccelContext);
-    els.padAccel.addEventListener('dragstart', onAccelContext);
-    els.padAccel.addEventListener('selectstart', onAccelContext);
-    els.padAccel.addEventListener('click', function (e) { e.preventDefault(); });
+    bindTapPad(els.tapLeft, 'left');
+    bindTapPad(els.tapRight, 'right');
 
-    els.padCharge.addEventListener('pointerdown', onChargePointerDown);
-    els.padCharge.addEventListener('pointercancel', function (e) { try { e.preventDefault(); } catch (err) { /* ignore */ } });
-    els.padCharge.addEventListener('contextmenu', onAccelContext);
-    els.padCharge.addEventListener('dragstart', onAccelContext);
-    els.padCharge.addEventListener('selectstart', onAccelContext);
-    els.padCharge.addEventListener('click', onChargeClick);
+    els.btnCharge.addEventListener('pointerdown', onChargePointerDown);
+    els.btnCharge.addEventListener('pointercancel', onPreventDefault);
+    els.btnCharge.addEventListener('contextmenu', onPadContext);
+    els.btnCharge.addEventListener('dragstart', onPadContext);
+    els.btnCharge.addEventListener('selectstart', onPadContext);
+    els.btnCharge.addEventListener('click', onChargeClick);
 
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('focus', onWindowFocus);
     window.addEventListener('pagehide', onPageHide);
@@ -1793,6 +2072,10 @@
     }
     renderEngineUI();
     renderErrorBoxes();
+    updateFootHint();
+    updateClosingUI();
+    updatePadLockState();
+    updateTapRateUI(perfNow(), true);
     renderView();
     updateConnDisplay();
     connect();

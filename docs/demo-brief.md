@@ -1,73 +1,95 @@
-# Shake Rush Demo · 开发任务书与分工
+# Shake Rush v0.1.1 · 开发任务书（赛马 · 连点加速 · 体育转播）
 
-项目名：**Shake Rush · 摇摇狂奔**（大屏体感竞速 Demo）
+版本：**v0.1.1** ｜ 协议唯一契约：`docs/protocol.md` ｜ 服务端已按新协议实现：`server.js`
 
 ## 产品一句话
-大屏展示 8 条赛道的 80 米竞速；观众用手机扫码进入控制器，**摇手机**或**按住加速按钮**为自己的小人提速，先冲线者获胜。
+夜场赛马体育转播：8 位玩家扫码加入，各自拥有专属颜色的骑手与赛马；手机**快速连点**（主操作）并可用**摇一摇**（保留的加成）让自己的赛马在 200 米赛道上冲刺。首名冲线后开启 5 秒收尾窗口：能冲线的按时间排名，跑不完的按距离排名。
 
-## 视觉方向
-- 风格：夜场体育场 + 霓虹街机转播感，不要普通后台管理风。深墨蓝/靛紫背景、发光赛道、暖色高亮点缀、粗细对比强烈的标题排版、大数字、动效克制但速度感强。
-- 配色基准：背景 `#070B18` / `#0D1328` / `#141B36`，主高光 `#FFE45C`（荧光黄）与 `#FF6A3D`（橙红），辅助青 `#2ED9FF`；选手颜色来自服务端 `laneColors`。
-- 字体：不依赖外网字体/CDN（现场可能离线）。中文用系统字体栈（`"Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif`），数字/英文标题可用 `Impact, "Arial Black", "Bahnschrift", sans-serif` 并配字距。
-- 禁止任何外部网络资源（无 Google Fonts、无 CDN JS/CSS、无外链图片）。图形用 CSS/SVG/Canvas 自绘或内联 data URI。
-- 所有文案中文为主，可配英文小标（如 `SHAKE RUSH`）。
+## 本次改动核心（必须全部体现）
+1. **彻底去掉“长按/按住加速”**：手机端点击才加速、长按无效；任何界面、提示、aria-label 不得再出现“按住加速”作为操作。
+2. **主题改为赛马**：8 位玩家 = 8 个专属颜色（骑手服、号码布、马鞍布、赛道/卡片/手机同色）；从夜场街机风转为**体育转播风**（专业转播图层、数据条、官方成绩单质感）。
+3. **200 米 + 镜头滚动 + 速度差可见**：30 秒上限、首名冲线后 5 秒收尾；冲线者按 `finishTimeMs` 计时，未完赛按 `distance` 排序。
+4. **赛马动作必须细调**：不是简单滑动的贴图，要有清晰、流畅、可辨识的奔跑/冲刺/冲线/庆祝动作（详见大屏端要求）。
+5. **摇一摇保留**：仍是可选加速通道，公式见协议 §2；无体感/HTTP/拒绝授权时不得卡死主流程。
+6. **功能稳定项保持**：加入/退出、重连、刷新恢复、XSS 文本渲染、20Hz 控制、无外部网络资源、1920×1080 与 1280×720 无溢出、手机 390×844 与 360×640 不横向溢出。
 
-## 文件归属（严禁修改不属于自己的文件）
-| 负责人 | 文件 |
+## 文件归属（严禁改别人的文件）
+| 角色 | 文件 |
 |---|---|
-| Lead | `server.js`、`package.json`、`docs/*`、`README.md`、`tests/*`、启动脚本 |
-| 大屏端子代理 | `public/screen.html`、`public/css/screen.css`、`public/js/screen.js`，可新增 `public/js/screen-*.js` / `public/assets/screen-*` |
-| 手机端子代理 | `public/play.html`、`public/css/play.css`、`public/js/play.js`，可新增 `public/js/play-*.js` / `public/assets/play-*` |
+| Lead | `server.js`、`docs/*`、`README.md`、`CHANGELOG.md`、`package.json`、`tests/*` |
+| 大屏端 | `public/screen.html`、`public/css/screen.css`、`public/js/screen.js`、`public/js/screen-track.js`、`public/js/screen-audio.js`（可新增 `public/js/screen-*.js`） |
+| 手机端 | `public/play.html`、`public/css/play.css`、`public/js/play.js`、`public/js/play-motion.js`（可新增 `public/js/play-*.js`） |
 
-公共契约只读：`docs/protocol.md`。服务端由 Lead 提供，可随时用 `node server.js` 启动测试（默认 HTTP 8080 / HTTPS 8443）。
+协议只读：`docs/protocol.md`。测试时请用独立端口，例如 PowerShell：`$env:PORT='18380'; $env:HTTPS_PORT='18343'; $env:NO_HTTPS='1'; node server.js`（测完停掉自己的进程；不要占用 8080/8443，也不要修改根目录 .cert）。
 
-## 大屏端（`/screen`，1920×1080 设计基准，兼容 1280×720 及以上）
+## 一、大屏端（`/screen`）
 
-必须实现：
-1. 连接 `ws(s)://<同源>/ws`；连接后发 `screen:hello`；处理 `welcome`、`state`、`tick`；断线退避重连并重发 `screen:hello`；顶部/角落显示连接与延迟状态。
-2. 加载 `/api/join-info` 获取 `qrDataUrl` 与 `joinUrl`；大厅阶段醒目展示二维码 + 链接文本 + 已加入人数。二维码必须用 `joinInfo.qrDataUrl`。若 `qrDataUrl` 为 null 显示链接文本。给出简短扫码提示（如“手机扫码 · 摇一摇或按住加速”）。若 `!secureJoin` 可提示“当前为 HTTP 模式，体感需 HTTPS”。
-3. 舞台：8 条固定赛道（lane 0..7，分别使用 `config.laneColors`），空赛道显示“等待加入”/编号；有玩家时绘制选手（按 `lane` 就位）、昵称、速度表现、当前名次。比赛阶段展示 80 米全程（起点→终点），选手位置与 `distance / raceDistanceM` 成比例，至少 30fps 顺滑（推荐 Canvas 自绘 + rAF 插值；若用 DOM 需同样保证动效质量）。冲线瞬间有明确反馈。
-4. 各阶段 UI：
-   - `lobby`：舞台/选手休息态 + 右侧或底部“扫码加入”卡片 + 已加入玩家列表 + 主持人主按钮“开始比赛”（0 人时禁用；也可按 Enter/空格触发）。发送 `host:start`。
-   - `countdown`：全屏/舞台中央巨大 3→2→1 倒计时（由 `tick.remainingMs` 驱动）+“准备起跑”；期间保持赛道可见。
-   - `racing`：顶部大计时（`remainingMs` 秒数）、轮次、实时排行榜（按 `tick.players[].rank` 或排序）；赛场内选手实时移动、跑步动画、速度条/能量感。
-   - `finished`：冠军/前三领奖展示（昵称、颜色、名次、距离）+ 完整名次列表；显示“X 秒后进入下一轮”；提供“返回大厅”按钮（`host:reset`）。
-5. 主持人操作：开始比赛（`host:start`）、返回大厅（`host:reset`）；键盘 Enter/空格开始（在大厅且非输入框）、R 重置；按钮操作后避免重复触发（服务端会校验）。
-6. 响应式：16:9 大屏优先，窗口缩放不破版、不出现滚动条；字体用 `clamp()/vw` 或等比缩放。手机端页面不需适配。
-7. 性能与稳定：Canvas 根据 `devicePixelRatio` 缩放；`tick` 30Hz 更新目标值，rAF 做平滑插值；页面后台再回来不疯跑（使用时间差上限）。
-8. 玩家昵称一律 `textContent` 渲染，防 XSS。
-9. 音效（加分项，非必须）：用 WebAudio 合成倒计时滴答/发令/冲线音效；必须默认静音或提供清晰的声音开关，且不能因自动播放策略报错影响主流程。
-10. 空态：无人时也要好看（展示赛道、规则说明、二维码），不要像坏掉。
+### 视觉方向：体育转播 + 赛马
+- 参考电视赛马/体育直播包装（不要照抄任何具体频道/游戏）：画面像一场专业赛事直播，而非街机霓虹。
+- 色彩：深墨绿/午夜蓝底 + 草地绿赛道 + 金/白高对比字幕条 + 选手专属色；转播图层用利落的大色块、细线、圆角数据条、等宽/窄体数字（系统字体栈，无外网字体）。
+- 信息层级清晰：顶部赛事包装（Logo/轮次/LIVE/计时/状态/连接）→ 赛场主体（滚动赛道 + 赛马 + 名次/手速/差距）→ 底部转播数据条/领奖结果。
+- 无任何外部网络资源（字体、图片、CDN 全部禁止）；图形用 CSS/SVG/Canvas 自绘或本地 `public/assets/`。不依赖 ComfyUI 生成结果也能完整运行。
 
-## 手机端（`/play`，竖屏优先，360×640 至 430×932 均须好用）
+### 赛场与镜头（Canvas，核心）
+- **200 米赛道、8 条跑道**；镜头跟随领先者（可视窗口约 45–55 米，可微调），起点在 0m、终点在 200m。选手位置按实际距离映射到世界坐标，镜头平移让领先者保持在约 70% 画面处；领先者冲线后镜头停在终点区域，后来者从左侧进入画面。
+- 赛道细节：草皮条纹/割草纹理、白色栏杆、每 10m 距离牌、起点闸门、终点门柱与格纹/终点线、终点旁的 photo-finish 标记、背景看台/观众剪影/泛光灯/广告板（静态或缓慢视差，不要喧宾夺主）。
+- **8 位固定跑道的左侧转播条**（不随镜头滚动）：赛道号 1–8、玩家颜色条、昵称、实时速度（km/h）、手速（`tapRate` 次/秒）、当前名次、状态（比赛中/冲线时间/掉线/获胜）。与 Canvas 中跑者位置一致；昵称过长用省略号。
+- **底部/侧边数据条**：实时排行榜（按 `rank` 排序）或完整榜单；显示名次、颜色、昵称、差距（领先/落后米数或“冲线 00:24.18”/“未完赛”）。8 人时也必须全部可见、不遮挡赛场。
+- **全程迷你赛道 0–200m**：显示所有选手的彩色位置点/赛马标记、镜头窗口范围、终点旗；落后看不见的选手也能在迷你图上定位。
+- **首名冲线后的收尾状态**（`closing=true`）：顶部计时区明显切换成“收尾冲刺”样式（剩余 `remainingMs` 秒数，≤ 5s），提示“首名已冲线 · 冲线看时间 / 未完赛看距离”；收尾期间未完赛选手继续奔跑。
+- 时间显示：`elapsedMs` 计时向上（建议 `mm:ss.cc`，如 `00:24.18`），倒计时阶段显示 3-2-1，`closing` 时同时显示收尾剩余秒数。
 
-必须实现：
-1. 连接同源 `/ws`，处理 `welcome`、`state`、`tick`、`player:joined`、`pong`、`error`；自动重连（0.5s→4s 退避+抖动）。
-2. `localStorage` 保存 `name`、`clientId`、`playerId`。`clientId` 用 `crypto.getRandomValues` 或 `Math.random` 生成（不要只用 `crypto.randomUUID`，HTTP 局域网下可能不存在）。刷新/重连后若 `playerId` 在 `state.players` 中或本地有保存，自动用原 `clientId` 发 `player:join`（大厅/比赛/结果阶段均按协议处理）。
-3. 加入界面（仅当未加入且 `state.phase === 'lobby'`）：品牌标题、昵称输入（1~12 字符，去首尾空格；可用保存的昵称预填）、醒目“加入赛场”按钮。若 `state.phase` 为 `countdown`/`racing`：显示“比赛进行中，请稍候”，并自动在该轮结束后（收到 `lobby` 状态）切回加入表单；`finished` 阶段显示“本轮即将结束，马上开始下一轮”。若 `ROOM_FULL`/`ROOM_LOCKED`/`RACE_FINISHED` 等错误，展示中文 `error.message` 并可重试。
-4. 等待大厅（已加入且 `phase === 'lobby'`）：显示自己颜色/昵称/赛道号、“已加入，等待主持人开始比赛”、玩法提示（摇手机 / 按住加速）、可用的小测试区（可选）；“退出”按钮发送 `player:leave` 并清理加入状态回到加入界面。
-5. 体感权限：
-   - 检测 `window.isSecureContext`。非安全上下文（局域网 HTTP）必须明确提示“当前连接不支持体感，可使用按住加速按钮；需体感请改用 HTTPS 地址扫码”，且不报错。
-   - iOS 13+：`typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function'`。必须在**用户点击**“开启体感”按钮的处理函数里直接调用 `requestPermission()`；不要放在异步回调或页面加载时自动调用。已加入后（大厅/比赛均可）给一个显眼的“开启体感”入口；授权成功后监听 `devicemotion`。拒绝或不可用时提示并保留按钮模式 + 手动蓄力兜底。
-   - Android/其他浏览器：安全上下文下直接尝试监听 `devicemotion`；若若干秒内没有收到事件，同样显示体感不可用提示并可重试。
-   - 摇动识别算法：监听 `accelerationIncludingGravity`（无则退回 `acceleration`）；用低通估计重力，计算线性加速度模长；过阈值（建议 7~9 m/s²，需滞回避免连触）且超过冷却（约 100~130ms）记一次“摇动”，能量 `energy = min(1, energy + 0.30~0.36)`；能量按约 2.2~2.6/s 衰减；20Hz 上报 `shake`。持续快速摇动时能量应能维持在 0.5~0.9。界面提供能量条/环形反馈和摇动时的即时视觉反馈；`navigator.vibrate` 可用时轻震动（注意特性检测，避免报错）。
-   - 可以在大厅中测试摇动并在界面显示能量，方便用户确认权限是否成功。
-6. 控制器比赛界面（已加入且 `countdown`/`racing`）：
-   - 顶部：自己的颜色/昵称、当前名次（`第 X 名 / 共 N 人`）、剩余时间/轮次。
-   - 进度：80 米进度条（自己的 distance + 全部选手的简要位置更佳），显示“已完成 xx / 80 米”。
-   - 速度与能量：大号速度读数（可用 `Math.round(speed * maxSpeedMps * 3.6)` km/h 或 m/s，需标注单位）+ 速度条；摇动能量的动态反馈。
-   - 操作区（拇指友好，至少占屏幕下部约 1/3，同时适配小屏不溢出）：
-     * 大号“按住加速”按钮：`pointerdown` → button=true，`pointerup`/`pointercancel`/`lostpointercapture`/窗口失焦/页面隐藏 → button=false；需 `touch-action:none`、禁止长按菜单/选中文本、支持多指不误触（用 `setPointerCapture`）；按下有视觉/触感反馈。
-     * 体感摇一摇：物理摇动直接注入能量；若体感不可用/未授权，提供显眼的兜底“点按蓄力”操作（如按钮/摇一摇区域可点，每次点击加能量），不应让用户卡死。
-     * 桌面测试键盘（加分）：空格/↑ 按住 = button，S = 模拟一次摇动（仅当焦点不在输入框时）。
-   - 控制包：`joined && phase==='racing'` 时以 20Hz 定时发送 `{type:'player:control', button, shake}`，包括空闲状态（button=false, shake≈0）；离开 racing、断线、页面隐藏时释放按钮、能量清零。比赛结束/被移除后停止发送。
-   - 冲刺/完赛反馈：`finished` 阶段立即释放控制，展示“冲线！第 X 名”+ 自己的距离/名次卡片；结果阶段保留等待提示，进入 `lobby` 后回到等待大厅界面（仍保持已加入）。
-7. 重连与异常：断线时顶部显示“连接断开，正在重连…”，立即释放按钮并停止控制；重连成功后自动 `player:join`（带原 `clientId`）。若收到 `ROOM_LOCKED`/`RACE_FINISHED`/`ROOM_FULL` 等错误，转为非加入状态并按当前 `state.phase` 展示等待/加入界面。
-8. 移动端细节：`viewport-fit=cover`、`env(safe-area-inset-*)`、`100dvh` 回退、`overscroll-behavior:none`、操作区 `user-select:none`、`-webkit-tap-highlight-color: transparent`；防止双击缩放/滚动干扰（`touch-action`）；不依赖 hover；360px 宽不横向溢出；不依赖外网资源。
-9. 安全：昵称用 `textContent`/`value` 渲染，禁止拼 `innerHTML`。
+### 赛马动作（重点验收项，必须细调）
+- 每匹马由 Canvas 程序化绘制（侧视、面朝右）：躯干、脖颈、头、耳、鬃毛、尾巴、四条腿（上/下两段+蹄）、鞍具、号码布（1–8）、骑手（头盔/骑手服取玩家颜色、前倾、手臂/马鞭动作）。
+- **奔跑动画**：随速度变化的步频（低速慢跑/快步，高速冲刺），四拍袭步或接近的跑步循环——后腿/前腿相位错开、腾空期、落蹄扬尘；身体上下起伏 + 前后俯仰、头颈前伸与点动、鬃毛尾巴飘动；骑手随马起伏、俯身、推缰/扬鞭；速度越快步频/摆幅/尘土/速度线越强。**禁止四条腿僵硬同步摆动或整个人马像贴纸平移**。
+- 起跑前（大厅/倒计时）：马匹在闸门/起跑线待命——呼吸、刨蹄、甩尾、骑手调整姿势；可用“闸门打开”过渡到起跑。
+- 冲线：清晰冲线反馈（金色闪光 / “冲线”印章 + 时间），已冲线选手在终点减速/庆祝；结果页领奖台展示前三名（马+骑手形象）与完整成绩。
+- 不同选手：骑手服/号码布/鞍布用玩家颜色，马匹搭配不同毛色（枣红/深棕/黑/灰白等）与配饰，保证 8 匹同屏有区分度且风格统一。
+- 每帧性能：8 匹马 + 背景 60fps 流畅（缓存静态层、控制粒子数量）；1920×1080 与 1280×720 都不掉帧。
 
-## 验收自测（各端提交前）
-- 用 `node server.js` 启动（若 8080/8443 被占用可设 `PORT=18080 HTTPS_PORT=18443 NO_HTTPS=1 node server.js`）。
-- 大屏端：至少用无头浏览器或实际浏览器打开 `http://localhost:8080/screen` 确认无 console error、布局 1920×1080 / 1366×768 正常，并可用 `ws` 脚本模拟玩家与主持人指令走完 lobby → countdown → racing → finished → lobby。
-- 手机端：用浏览器移动视口（360×640、390×844，即宽 360/390，高 640/844）打开 `/play`，确认加入、按住按钮、点按蓄力、倒计时、比赛、结果、退出/重连均正常，无 console error。
-- 不要修改 `server.js`；若怀疑服务端有 bug，记录到 `docs/agent-notes-<role>.md` 并在完成汇报中说明，由 Lead 修复。
+### 阶段 UI（必须完整）
+1. **lobby（赛前亮相/参赛名单）**：转播风格主视觉 + 醒目扫码加入卡（用 `/api/join-info` 的 `qrDataUrl` 与 `joinUrl`，`qrDataUrl=null` 时降级显示链接）+ 已加入选手名单（最多 8 人，按 lane，有颜色/昵称，空位显示“待定/虚位以待”）+ 主持人卡片：大按钮“开闸起跑/开始比赛”（0 人禁用；支持 Enter/空格）+ 玩法说明（连点加速 / 摇一摇加成 / 200 米 / 冲线看时间·未完赛看距离）。二维码必须来自接口返回，不要用 location.origin 拼。
+2. **countdown**：闸门/起跑线前 8 位选手就位，大号 3→2→1 倒计时（`tick.remainingMs` 驱动，平滑），显示“即将开闸”；倒计时结束瞬间给 GO/开闸反馈。
+3. **racing**：滚动镜头比赛；顶部转播计时条；实时名次/速度/手速；收尾窗口（`closing`）切换明显；全部完赛或时间到后进入 finished。
+4. **finished**：转播“官方成绩 / OFFICIAL RESULTS”层：前三名领奖台（名次、昵称、颜色、冲线时间或未完赛距离）+ 完整名次 1..8 表（冲线者显示 `冲线 mm:ss.cc`，未完赛显示 `未完赛 · xx.x m`；未参加的空位或 ghost 行）+ 自动回大厅倒计时 + “返回大厅”按钮（`host:reset`）。
+
+### 交互与工程
+- 网络：同源 `ws(s)://.../ws`；连接后发 `screen:hello`，重连后重发；处理 `welcome`/`state`/`tick`/`error`/`pong`；按 `serverTime` 丢弃旧包；断线 0.5→4s 退避+抖动自动重连、心跳与延迟显示。
+- 主持人：开始按钮 / Enter / 空格（仅 lobby）、`R` 重置（倒计时/比赛/结果阶段；lobby 忽略），防重复点击；服务端 `error.message` 以 Toast 显示。
+- 音效（可选，加分）：WebAudio 合成开闸/马蹄/冲线/结果号角；默认关闭，用户手势内开关，不能因自动播放报错。
+- 安全：所有昵称/文本用 `textContent` 渲染，禁止拼 `innerHTML`。
+- 必须保留/提供的 DOM 钩子（测试与可访问性用）：`#stage` 带 `data-phase`、`#netText`（连接状态文本）、`#joinCard`（含二维码 img 与 `#joinCount`）、`#startBtn`、`#resetBtnRace`、`#results`（打开时加 `.is-open`）、`#resultsResetBtn`、`#boardList`（完整成绩普通行）、`#podium1/#podium2/#podium3`（每个含 `.po-name` 与 `.is-ghost` 缺位状态；id 与名次对应，不按视觉左右位置互换）、`#autoNextSec`、`#rcDigits`（当前计时文本）。
+- 响应式：延续 1920×1080 固定舞台 + JS 等比缩放（1280×720 无滚动条/无溢出）；结果页完整榜单 8 行都能看到。
+- 旧协议字段 `button` 已删除；现协议字段：`tapRate`、`shake`、`finished`、`finishTimeMs`、`closing`、`elapsedMs`、`rank`、`distance`、`speed`。
+
+## 二、手机端（`/play`）
+
+### 视觉方向
+- 保留移动端友好的大按钮与清晰层级，视觉从街机霓虹改为**体育转播/赛马主题**（深绿/午夜蓝 + 玩家专属色 + 金色高光；可加入赛马/号码布/冲线元素），不要照搬任何已有游戏或动漫 IP。
+- 仍以 390×844 与 360×640 优先；无横向溢出、无外链资源；昵称只走 `textContent`/`value`。
+
+### 控制（必须严格按需求）
+- **只有连点加速，没有长按加速**：比赛界面下方放两个大的点击区 `#tap-left`、`#tap-right`（左右各一，两拇指可交替/同时点；每次 `pointerdown` 计 1 次 tap，长按不产生连续 tap）。按钮文案如“连点加速 / 左 / 右”，aria-label 不要写“按住”。按下要有即时视觉反馈（按压缩放、波纹/火星、飘字、可选短震动），本地即时显示手速，每 50ms 控制包上报期间累计的 `taps`。
+- **摇一摇保留**：沿用 `play-motion.js` 的权限/体感引擎与能量环；`shake` 能量随 20Hz 控制包上报。等待大厅保留“开启体感”与测试区。iOS 需在点击回调内同步调用 `requestPermission()`；非安全上下文/拒绝/无 API/2.8s 无事件等分支保持现有良好处理。
+- **手动蓄力降级**：在体感不可用/未开启/被拒绝时，比赛界面提供明显的 `#btn-charge`（文案“手动蓄力”，可每次点击给摇一摇能量 +0.34 左右并衰减，用于无体感设备与测试）；等待大厅保留点按蓄力测试。体感处于 active 时可隐藏或淡化手动蓄力，但任何情况下主流程（连点）必须可用。
+- 键盘调试（方便 QA）：焦点不在输入框时，`Space` / `J` / `F` 每按一次（忽略按住自动重复）计 1 次 tap；`S` 模拟一次摇动（+能量）。不要用“按住空格连续加速”。
+- 控制包：仅 `joined && phase==='racing' && !自己已冲线 && 已连接 && 页面可见 && 有焦点` 时 20Hz 发送 `{type:'player:control', taps, shake}`（空闲也发 0/0 空包）；离开 racing、冲线、blur、`visibilitychange(hidden)`、断线、退出时停发并清零 taps 与能量；切回后恢复。按下 tap 应立刻累计，50ms 内发出。
+
+### 视图与阶段
+- 保留现有 6 个视图结构与 body `data-view`：`boot` / `join` / `wait` / `lobby` / `race` / `result`；保留登录/重连/身份/退出逻辑（`localStorage`：`shakeRush.name`、`shakeRush.clientId`、`shakeRush.playerId`）。
+- 加入界面：昵称 1~12 码点校验；`finished` 阶段未加入者看到“即将开始下一轮”；`ROOM_FULL`/`ROOM_LOCKED`/`RACE_FINISHED` 展示中文 error 并可重试。
+- 大厅：玩家颜色/昵称/赛道号、已就位名单、体感面板（开启体感 / 点按蓄力测试）、玩法卡片（连点加速 / 摇一摇加成 / 冲线看时间·未完赛看距离）、退出按钮。不得出现“按住加速”玩法文案。
+- 比赛视图（关键 id 供 QA）：`#view-race`、`#race-name`、`#race-rank`、`#race-total`、`#race-round`、`#race-timer`、`#timer-cap`（剩余时间 → 收尾时改为“收尾冲刺”）、`#race-distance`、`#race-dist-total`（200）、`#race-speed`、`#race-tap-rate`（当前手速，如 `6.4 次/秒` 或数字+单位）、`#race-ring`/`#race-energy-num`、`#tap-left`、`#tap-right`、`#btn-charge`、`#finish-overlay`/`#finish-rank`/`#finish-sub`、`#countdown-overlay`、`#countdown-num`、`#go-flash`。
+  - HUD：自己的颜色/昵称/名次（第 X 名 / 共 N 人）、轮次、计时（`remainingMs`，收尾时切换标题与样式，`closing` 时高亮“收尾冲刺”）、进度条（x / 200 米 + 全员位置点）、速度 km/h（`Math.round(speed * maxSpeedMps * 3.6)` 或保留现有换算）、手速（用本地最近 750ms 或服务端 tick `tapRate`）、摇一摇能量环、操作区。
+  - 冲线：自己 `finished=true` 时立即停发 taps/控制并展示 `#finish-overlay`（“冲线！第 X 名 · 00:24.18 · 等待收尾/等待其他选手”）；如果比赛尚未全局结束，保持遮罩/等待状态直到收到 finished state。
+  - 若自己未冲线但 `closing=true`：保持操作（还能在收尾窗口内冲线），把收尾倒计时/“最后机会”显示清楚。
+- 结果视图（关键 id）：`#view-result`、`#result-hero`（可加 `data-finished` 属性 true/false）、`#result-rank`、`#result-name`、`#result-distance`、`#result-dist-total`、`#result-finish-time`（新：冲线显示 `00:24.18`，未完赛显示 `未完赛`）、`#result-total`、`#result-rank-echo`、`#result-list`（每行显示名次、颜色、昵称、自己标记；成绩列冲线者显示时间、未完赛显示距离如 `176.4 m`）、`#result-next-num`、`#result-next-fill`、`#result-round`。
+  - 冲线者标题用“冲线！”+ 名次/奖牌；未完赛者标题用“第 X 名”+ 副标“未完赛 · 距离 xxx.x m”，不要伪造 200.0 完成距离。
+- 倒计时遮罩、GO、网络断线提示、重连自动 `player:join`、退出/顶号 4001 提示等保持现有逻辑。
+
+### 自测（提交前）
+- 用独立端口 `node server.js`，Chrome（playwright-core 已安装，路径 `C:\Program Files\Google\Chrome\Application\chrome.exe`）：
+  - 大屏：1920×1080 与 1280×720 无滚动条、无 console/page error；用 `ws` 机器人跑：快手速 + 慢/不操作玩家 → 验证首名冲线 `closing=true`、收尾窗口（`phaseEndsAt` 提前）、结果页冲线者时间与未完赛者距离；再跑无人冲线 → 全部未完赛按距离排名。截图保存到 `test-results/<你的子目录>/`，交付根目录保持整洁。
+  - 手机：390×844、360×640 加入→大厅→倒计时→比赛→结果；真实点击左右 tap pad 产生 `taps`、长按不持续产生 tap；点 `#btn-charge` 提升 shake；确认 `closing` 时 `#timer-cap` 文案切换、结果页冲线与未完赛两种展示。
+- 不要修改 `server.js`、`docs/**`、`tests/**`、`package.json`。若怀疑服务端有 bug，写入 `docs/agent-notes-<role>.md` 并在最终汇报里说明，由 Lead 修复。
+- 完成后用中文汇报：实现要点（特别是赛马动画/体育转播/手机操作）、自测结果与截图路径、已知问题或对服务端的疑问。

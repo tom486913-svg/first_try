@@ -1,35 +1,17 @@
-/* Shake Rush 大屏端 · 赛道舞台 Canvas 渲染器（8 泳道 / 自绘选手 / 尘土 / 冲线粒子 / 彩带） */
+/* Shake Rush 大屏端 · 赛马转播赛道 Canvas 渲染器（v0.1.1）
+ * 200m 草地赛道（8 赛道 × 62px）、跟随镜头（可视 50m，领先者保持约 70% 画面处）、
+ * 起点闸门、终点门柱/格纹/PHOTO FINISH、静态看台层缓存、扬尘与金色冲线粒子、彩带。
+ * 依赖：window.ScreenHorse（screen-horse.js）。
+ */
 (function () {
   'use strict';
 
   const TAU = Math.PI * 2;
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  const FALLBACK_COLOR = "#FF6A3D";
+  const fract = (v) => v - Math.floor(v);
+  const pseudo = (n) => fract(Math.sin(n * 127.1 + 311.7) * 43758.5453);
+  const mod = (v, m) => ((v % m) + m) % m;
 
-  // ---------- 颜色工具 ----------
-  function normalizeHex(hex) {
-    return typeof hex === "string" && /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : FALLBACK_COLOR;
-  }
-  function hexToRgb(hex) {
-    const h = normalizeHex(hex).slice(1);
-    return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16) };
-  }
-  function toHex(r, g, b) {
-    const c = (n) => clamp(Math.round(n), 0, 255).toString(16).padStart(2, "0");
-    return "#" + c(r) + c(g) + c(b);
-  }
-  function mix(a, b, t) {
-    const A = hexToRgb(a);
-    const B = hexToRgb(b);
-    return toHex(A.r + (B.r - A.r) * t, A.g + (B.g - A.g) * t, A.b + (B.b - A.b) * t);
-  }
-  function rgba(hex, a) {
-    const c = hexToRgb(hex);
-    return "rgba(" + c.r + ", " + c.g + ", " + c.b + ", " + a + ")";
-  }
-  const pad2 = (n) => String(n).padStart(2, "0");
-
-  // ---------- 几何小工具 ----------
   function rr(ctx, x, y, w, h, r) {
     const rad = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
     ctx.beginPath();
@@ -40,870 +22,809 @@
     ctx.lineTo(x, y + rad); ctx.quadraticCurveTo(x, y, x + rad, y);
     ctx.closePath();
   }
-  function rot(dx, dy, a) {
-    const c = Math.cos(a);
-    const s = Math.sin(a);
-    return { x: dx * c - dy * s, y: dx * s + dy * c };
-  }
-  function add(p, d) { return { x: p.x + d.x, y: p.y + d.y }; }
-  function limb(ctx, a, b, w, color, outline) {
-    ctx.lineCap = "round";
-    if (outline) {
-      ctx.strokeStyle = outline; ctx.lineWidth = w + 2.4;
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    }
-    ctx.strokeStyle = color; ctx.lineWidth = w;
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  function crossOffset(g0, g1, o) {
+    if (g0 === g1) return false;
+    if (g1 > g0) return g0 < o && o <= g1;
+    return o > g0 || o <= g1;
   }
 
-  // ---------- 选手配色与部件 ----------
-  const SKIN = ["#FFD9BA", "#F5C29B", "#E3A77E", "#FFE0C7", "#D99A72", "#F7C69E", "#FFD2B0", "#C98A62"];
-  const HAIR = ["#171B30", "#2B1B16", "#1D1E2A", "#3B2418", "#141726", "#2E1D18", "#20222E", "#231712"];
-  const LEG_DARK = "#0B1228";
+  // ---------- 画布与赛道几何 ----------
+  const W = 1920, H = 616;
+  const SKY_H = 86, AD_TOP = 86, AD_BOT = 106, RAIL_Y = 106, LANES_TOP = 114, LANE_H = 62, LANES_BOT = 610;
+  const RACE_LEN = 200;
+  const PX_PER_M = 1920 / 50;          // 可视窗口 50m
+  const VIEW_M = 50;
+  const LEAD_FRAC = 0.70;
+  const AHEAD_M = VIEW_M * LEAD_FRAC;  // 35m
+  const MIN_CAM = -520 / PX_PER_M;     // 起跑时让起跑线位于 x=520（避开左侧转播条）
+  const MAX_CAM = RACE_LEN - AHEAD_M;  // 冲线后镜头停在终点区域（终点线在 70%）
+  const HORSE_SCALE = 0.62;
+  const GROUND_OFF = 24;
+  const GATE_BACK_M = -2.95, GATE_FRONT_M = -0.05, GATE_HORSE_M = 1.35;
+  const groundY = (lane) => LANES_TOP + lane * LANE_H + LANE_H / 2 + GROUND_OFF; // 169 + 62*lane
 
-  function makePalette(color, lane) {
-    const skin = SKIN[lane & 7];
-    return {
-      color,
-      jerseyHi: mix(color, "#FFFFFF", 0.36),
-      jerseyLo: mix(color, "#1B1030", 0.3),
-      leggings: mix(LEG_DARK, color, 0.36),
-      leggingsFar: mix(LEG_DARK, color, 0.18),
-      sleeveFar: mix(color, "#10162E", 0.34),
-      band: mix(color, "#FFFFFF", 0.2),
-      skin,
-      skinFar: mix(skin, "#5A3A2A", 0.26),
-      hair: HAIR[lane & 7],
-      shoe: "#F8FAFF",
-      shoeFar: "#D9DFEF",
-      shoeAccent: mix(color, "#1B1206", 0.12),
-      outline: "rgba(4, 8, 20, 0.72)",
-    };
-  }
+  const CROWD_COLS = ['#EDD9B9', '#F2B26B', '#7FD6FF', '#FF8D7A', '#F4E36B', '#B5A1FF', '#8EF0A8', '#E6E9F0', '#FF9ED0', '#C9D6E3'];
+  const LED_TEXTS = ['SHAKE RUSH', '夜场赛马大奖赛', 'NIGHT RACING SERIES', '200M TURF SPRINT', 'LIVE · MAIN ROUND'];
+  const AD_STYLES = [
+    { bg: '#0E3A40', fg: '#FFE08A', text: 'SHAKE RUSH · 夜场赛马大奖赛' },
+    { bg: '#F1C353', fg: '#0B2230', text: 'NIGHT RACE SERIES · 200M' },
+    { bg: '#123A5C', fg: '#EAF6FF', text: 'TURF SPRINT · LIVE' },
+    { bg: '#7A1F2A', fg: '#FFE7C2', text: '冲线看时间 · 未完赛看距离' },
+    { bg: '#0E3A40', fg: '#8FE3FF', text: 'SHAKE RUSH · 8 LANES · 8 HORSES' },
+    { bg: '#E9EEF2', fg: '#0C2732', text: '夜场赛马大奖赛 · MAIN ROUND' },
+  ];
 
-  function drawShoe(ctx, ankle, angle, pal, far) {
-    ctx.save();
-    ctx.translate(ankle.x, ankle.y);
-    ctx.rotate(angle);
-    ctx.fillStyle = pal.outline; rr(ctx, -5, -3.6, 17.5, 9.2, 4.4); ctx.fill();
-    ctx.fillStyle = far ? pal.shoeFar : pal.shoe; rr(ctx, -4, -2.6, 15, 7.2, 3.4); ctx.fill();
-    ctx.fillStyle = pal.shoeAccent; rr(ctx, 5.2, -1.2, 4.6, 3.4, 1.5); ctx.fill();
-    ctx.restore();
-  }
-
-  /** 两段式腿：aT 为大腿相对竖直向下的前摆角，bend 为屈膝角 */
-  function drawLeg(ctx, hip, aT, bend, pal, opts) {
-    const L1 = 21;
-    const L2 = 21;
-    const knee = add(hip, rot(0, L1, aT));
-    const aS = aT - bend;
-    const ankle = add(knee, rot(0, L2, aS));
-    const col = opts.col;
-    limb(ctx, hip, knee, 11.4, col, pal.outline);
-    limb(ctx, knee, ankle, 8.6, col, pal.outline);
-    // 袜子与跑鞋
-    limb(ctx, add(ankle, rot(0, -7, aS)), ankle, 8.8, opts.far ? "#D6DDEE" : "#F8FAFF", pal.outline);
-    drawShoe(ctx, ankle, aS * 0.35 + 0.15, pal, opts.far);
-    return ankle;
-  }
-
-  function drawArmTo(ctx, shoulder, elbow, hand, pal, opts) {
-    const far = !!opts.far;
-    limb(ctx, shoulder, elbow, 8.8, opts.sleeve, pal.outline);
-    limb(ctx, elbow, hand, 7.2, far ? pal.skinFar : pal.skin, pal.outline);
-    const w1 = { x: elbow.x + (hand.x - elbow.x) * 0.66, y: elbow.y + (hand.y - elbow.y) * 0.66 };
-    const w2 = { x: elbow.x + (hand.x - elbow.x) * 0.88, y: elbow.y + (hand.y - elbow.y) * 0.88 };
-    limb(ctx, w1, w2, 8.0, far ? mix(pal.band, "#0B1024", 0.3) : pal.band, pal.outline);
-    ctx.fillStyle = pal.outline; ctx.beginPath(); ctx.arc(hand.x + 0.5, hand.y + 0.4, 4.9, 0, TAU); ctx.fill();
-    ctx.fillStyle = far ? pal.skinFar : pal.skin; ctx.beginPath(); ctx.arc(hand.x, hand.y, 4.2, 0, TAU); ctx.fill();
-  }
-
-  /** 摆臂：aU 上臂前摆角，bend 屈肘角 */
-  function drawArm(ctx, shoulder, aU, bend, pal, opts) {
-    const elbow = add(shoulder, rot(0, 14, aU));
-    const hand = add(elbow, rot(0, 13.2, aU + bend));
-    drawArmTo(ctx, shoulder, elbow, hand, pal, opts);
-  }
-
-  function drawTorso(ctx, hip, lean, pal, bib) {
-    ctx.save();
-    ctx.translate(hip.x, hip.y);
-    ctx.rotate(lean);
-    // 髋部 / 短裤
-    ctx.fillStyle = pal.outline; rr(ctx, -10.4, -4.8, 20.8, 15, 6); ctx.fill();
-    ctx.fillStyle = pal.leggings; rr(ctx, -9.2, -3.8, 18.4, 13, 5); ctx.fill();
-    // 球衣
-    const g = ctx.createLinearGradient(-11, -31, 10, 2);
-    g.addColorStop(0, pal.jerseyHi);
-    g.addColorStop(0.42, pal.color);
-    g.addColorStop(1, pal.jerseyLo);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(-9.4, 0.6);
-    ctx.quadraticCurveTo(-11.6, -12, -11.2, -23);
-    ctx.quadraticCurveTo(-10.8, -30.8, -2.4, -31.2);
-    ctx.lineTo(5.2, -31.2);
-    ctx.quadraticCurveTo(11.2, -30.4, 11.2, -22.4);
-    ctx.quadraticCurveTo(11.6, -11, 9.6, 0.6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = "rgba(4, 8, 20, 0.55)"; ctx.lineWidth = 2; ctx.stroke();
-    // 侧边亮条
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.62)"; ctx.lineWidth = 1.7; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(-7.4, -2.4); ctx.quadraticCurveTo(-9.3, -14, -8.8, -25.8); ctx.stroke();
-    // 号码布
-    ctx.fillStyle = "#F8FAFF"; rr(ctx, 0.2, -23.4, 11.4, 10, 2.4); ctx.fill();
-    ctx.fillStyle = "#10162B";
-    ctx.font = "800 7.6px Bahnschrift, Arial, sans-serif";
-    ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText(String(bib), 5.9, -18.2);
-    // 腰带
-    ctx.fillStyle = "rgba(255, 255, 255, 0.32)"; rr(ctx, -9, -3.6, 18, 2.6, 1.3); ctx.fill();
-    ctx.restore();
-  }
-
-  function drawNeck(ctx, shoulder, head, lean, pal) {
-    const a = { x: shoulder.x + Math.sin(lean) * 1.2, y: shoulder.y - 2 };
-    const b = { x: head.x - 1.4, y: head.y + 7.5 };
-    limb(ctx, a, b, 8.4, pal.skin, pal.outline);
-  }
-
-  function drawHead(ctx, center, pal, o) {
-    const x = center.x;
-    const y = center.y;
-    const t = o.t;
-    const seed = o.seed || 0;
-    const wave1 = Math.sin(t * o.windRate + seed) * o.windAmp;
-    const wave2 = Math.sin(t * o.windRate + 1.25 + seed) * o.windAmp;
-    // 头带飘带（向后飘）
-    const tails = [
-      { x1: x - 6.5, y1: y - 6.2, cx: x - 15.5, cy: y - 8 + wave1 * 0.5, x2: x - 22.5, y2: y - 5 + wave1 },
-      { x1: x - 7.0, y1: y - 3.2, cx: x - 15.0, cy: y - 2.5 + wave2 * 0.6, x2: x - 21.0, y2: y + 1.5 + wave2 },
-    ];
-    ctx.lineCap = "round";
-    for (let i = 0; i < tails.length; i += 1) {
-      const tl = tails[i];
-      ctx.strokeStyle = pal.outline; ctx.lineWidth = 5;
-      ctx.beginPath(); ctx.moveTo(tl.x1, tl.y1); ctx.quadraticCurveTo(tl.cx, tl.cy, tl.x2, tl.y2); ctx.stroke();
-    }
-    for (let i = 0; i < tails.length; i += 1) {
-      const tl = tails[i];
-      ctx.strokeStyle = pal.band; ctx.lineWidth = 2.8;
-      ctx.beginPath(); ctx.moveTo(tl.x1, tl.y1); ctx.quadraticCurveTo(tl.cx, tl.cy, tl.x2, tl.y2); ctx.stroke();
-    }
-    // 后脑头发
-    ctx.fillStyle = pal.outline; ctx.beginPath(); ctx.arc(x - 1.2, y - 1.6, 13.0, 0, TAU); ctx.fill();
-    ctx.fillStyle = pal.hair; ctx.beginPath(); ctx.arc(x - 1.2, y - 2.0, 11.9, 0, TAU); ctx.fill();
-    // 脸
-    ctx.fillStyle = pal.outline; ctx.beginPath(); ctx.arc(x + 3.0, y + 2.5, 11.5, 0, TAU); ctx.fill();
-    ctx.fillStyle = pal.skin; ctx.beginPath(); ctx.arc(x + 2.9, y + 2.1, 10.4, 0, TAU); ctx.fill();
-    // 耳朵
-    ctx.fillStyle = pal.skin; ctx.strokeStyle = "rgba(4, 8, 20, 0.45)"; ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.arc(x - 0.8, y + 3.6, 3.3, 0, TAU); ctx.fill(); ctx.stroke();
-    // 头带
-    ctx.save();
-    ctx.translate(x + 1.2, y - 3.6);
-    ctx.rotate(-0.14);
-    ctx.fillStyle = pal.outline; rr(ctx, -11.8, -3.6, 24.0, 7.2, 3.2); ctx.fill();
-    ctx.fillStyle = pal.band; rr(ctx, -10.8, -2.7, 22.0, 5.4, 2.7); ctx.fill();
-    ctx.fillStyle = "rgba(255, 255, 255, 0.55)"; rr(ctx, -10.2, -0.7, 20.8, 1.6, 0.8); ctx.fill();
-    ctx.restore();
-    // 表情
-    const mood = o.mood || "normal";
-    ctx.strokeStyle = "#1A2036"; ctx.fillStyle = "#1A2036"; ctx.lineCap = "round";
-    if (mood === "happy") {
-      ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(x + 7.4, y + 1.8, 2.5, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
-    } else {
-      ctx.beginPath(); ctx.ellipse(x + 7.2, y + 1.4, 1.5, 2.0, 0, 0, TAU); ctx.fill();
-      ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(x + 4.6, y - 1.9); ctx.lineTo(x + 9.7, y - 1.0); ctx.stroke();
-    }
-    if (mood === "happy" || mood === "open") {
-      ctx.fillStyle = "#3A1420"; ctx.beginPath(); ctx.ellipse(x + 6.6, y + 6.6, 3.0, 2.4, 0.1, 0, TAU); ctx.fill();
-      ctx.fillStyle = "#FF8A8A"; ctx.beginPath(); ctx.ellipse(x + 6.6, y + 7.4, 1.9, 1.2, 0.1, 0, TAU); ctx.fill();
-    } else {
-      ctx.strokeStyle = "#1A2036"; ctx.lineWidth = 1.7; ctx.beginPath(); ctx.arc(x + 6.2, y + 5.4, 2.8, 0.25, Math.PI - 0.55); ctx.stroke();
-    }
-    ctx.fillStyle = "rgba(255, 120, 110, 0.25)"; ctx.beginPath(); ctx.ellipse(x + 4.0, y + 5.4, 2.4, 1.6, 0, 0, TAU); ctx.fill();
-  }
-
-  // ---------- 姿态 ----------
-  function drawIdlePose(ctx, o, pal, t) {
-    const breathe = Math.sin(t * 2.1) * 0.9;
-    const sway = Math.sin(t * 1.3) * 0.5;
-    const hip = { x: 0, y: -41.2 + breathe };
-    const lean = 0.035 + Math.sin(t * 1.05) * 0.018;
-    const shoulder = add(hip, rot(0, -27, lean));
-    const head = add(shoulder, rot(2.0, -12.2, lean - 0.03));
-    const bib = ((o.lane | 0) & 7) + 1;
-    drawArm(ctx, add(shoulder, rot(2, -1.5, lean)), 0.08 + sway * 0.03, 0.3 + sway * 0.05, pal, { far: true, sleeve: pal.sleeveFar });
-    drawLeg(ctx, hip, -0.11 - sway * 0.015, 0.12, pal, { far: true, col: pal.leggingsFar });
-    drawLeg(ctx, hip, 0.08 + sway * 0.015, 0.1, pal, { far: false, col: pal.leggings });
-    drawTorso(ctx, hip, lean, pal, bib);
-    drawArm(ctx, add(shoulder, rot(-2, 1.2, lean)), 0.14 - sway * 0.03, 0.32 + sway * 0.04, pal, { far: false, sleeve: pal.color });
-    drawNeck(ctx, shoulder, head, lean, pal);
-    drawHead(ctx, head, pal, { t, windRate: 2.6, windAmp: 1.6, seed: o.seed, mood: "normal" });
-  }
-
-  function drawReadyPose(ctx, o, pal, t) {
-    const pulse = Math.sin(t * 9.5) * 0.8;
-    const hip = { x: -2 + Math.sin(t * 1.5) * 1.0, y: -34.5 + pulse * 0.7 };
-    const lean = 0.5 + pulse * 0.012;
-    const shoulder = add(hip, rot(0, -27, lean));
-    const head = add(shoulder, rot(3.4, -11.8, lean - 0.2));
-    const bib = ((o.lane | 0) & 7) + 1;
-    drawArm(ctx, add(shoulder, rot(2, -1.5, lean)), -0.6, 0.45, pal, { far: true, sleeve: pal.sleeveFar });
-    drawLeg(ctx, hip, -0.3, 0.545, pal, { far: true, col: pal.leggingsFar });
-    drawLeg(ctx, hip, 0.85, 1.036, pal, { far: false, col: pal.leggings });
-    drawTorso(ctx, hip, lean, pal, bib);
-    drawArm(ctx, add(shoulder, rot(-2, 1.2, lean)), 0.55 + pulse * 0.03, 1.15, pal, { far: false, sleeve: pal.color });
-    drawNeck(ctx, shoulder, head, lean, pal);
-    drawHead(ctx, head, pal, { t, windRate: 3.4, windAmp: 1.5, seed: o.seed, mood: "open" });
-  }
-
-  function drawRunPose(ctx, o, pal, t) {
-    const spd = clamp(o.speedNorm || 0, 0, 1);
-    const phase = o.stride || 0;
-    const swing = 0.76 + 0.14 * spd;
-    const bounce = -Math.abs(Math.sin(phase)) * (2.2 + 1.2 * spd);
-    const hip = { x: 0, y: -40.4 + bounce };
-    const lean = 0.2 + 0.09 * spd + 0.025 * Math.sin(phase * 2);
-    const shoulder = add(hip, rot(0, -27, lean));
-    const head = add(shoulder, rot(2.2, -12.0, lean * 0.88));
-    const armSwing = 0.9 + 0.12 * spd;
-    const bib = ((o.lane | 0) & 7) + 1;
-    const legThetaFar = phase + Math.PI;
-    const legThetaNear = phase;
-    const drawRunLeg = (theta, far) => {
-      const aT = swing * Math.sin(theta);
-      const bend = 0.18 + 1.32 * Math.max(0, Math.sin(theta + 0.55));
-      drawLeg(ctx, hip, aT, bend, pal, { far, col: far ? pal.leggingsFar : pal.leggings });
-    };
-    // 远侧手臂（与近侧腿同相）
-    drawArm(ctx, add(shoulder, rot(2, -1.4, lean)), -0.12 + armSwing * Math.sin(phase), 1.4 + 0.2 * Math.sin(phase + 0.8), pal, { far: true, sleeve: pal.sleeveFar });
-    drawRunLeg(legThetaFar, true);
-    drawRunLeg(legThetaNear, false);
-    drawTorso(ctx, hip, lean, pal, bib);
-    // 近侧手臂（与远侧腿同相）
-    const nearArmTheta = phase + Math.PI;
-    drawArm(ctx, add(shoulder, rot(-2, 1.2, lean)), -0.12 + armSwing * Math.sin(nearArmTheta), 1.42 + 0.2 * Math.sin(nearArmTheta + 0.8), pal, { far: false, sleeve: pal.color });
-    drawNeck(ctx, shoulder, head, lean, pal);
-    drawHead(ctx, head, pal, { t, windRate: 9 + spd * 7, windAmp: 1.3 + spd * 1.8, seed: o.seed, mood: spd > 0.55 ? "open" : "normal" });
-  }
-
-  function drawCelebratePose(ctx, o, pal, t) {
-    const seed = o.seed || 0;
-    const phase = t * 5.0 + seed;
-    const hop = Math.abs(Math.sin(phase));
-    const lift = hop * 5.0;
-    const hip = { x: 0, y: -41.2 - lift };
-    const lean = -0.03 + 0.055 * Math.sin(t * 2.5 + seed);
-    const shoulder = add(hip, rot(0, -27, lean));
-    const head = add(shoulder, rot(2.0, -12.2, lean - 0.02));
-    const air = 0.1 + hop * 0.5;
-    const wave = Math.sin(phase) * 0.22;
-    const bib = ((o.lane | 0) & 7) + 1;
-    // 远侧手臂高举
-    const sFar = add(shoulder, rot(2, -1.5, lean));
-    const eFar = add(sFar, rot(0, -14, -0.42 - wave));
-    const hFar = add(eFar, rot(0, -13.2, -0.72 - wave * 1.4));
-    drawArmTo(ctx, sFar, eFar, hFar, pal, { far: true, sleeve: pal.sleeveFar });
-    drawLeg(ctx, hip, -0.2, 0.12 + air, pal, { far: true, col: pal.leggingsFar });
-    drawLeg(ctx, hip, 0.17, 0.1 + air * 0.85, pal, { far: false, col: pal.leggings });
-    drawTorso(ctx, hip, lean, pal, bib);
-    // 近侧手臂高举
-    const sNear = add(shoulder, rot(-2, 1.2, lean));
-    const eNear = add(sNear, rot(0, -14, 0.5 + wave * 0.5));
-    const hNear = add(eNear, rot(0, -13.2, 0.22 + wave * 1.3));
-    drawArmTo(ctx, sNear, eNear, hNear, pal, { far: false, sleeve: pal.color });
-    drawNeck(ctx, shoulder, head, lean, pal);
-    drawHead(ctx, head, pal, { t, windRate: 5.5, windAmp: 2.0, seed, mood: "happy" });
-  }
-
-  function drawRunner(ctx, o) {
-    const color = normalizeHex(o.color);
-    const lane = (o.lane | 0) & 7;
-    const pal = makePalette(color, lane);
-    const t = (o.time || 0) + (o.seed || 0) * 0.37;
-    if (o.mode === "run") drawRunPose(ctx, o, pal, t);
-    else if (o.mode === "ready") drawReadyPose(ctx, o, pal, t);
-    else if (o.mode === "celebrate") drawCelebratePose(ctx, o, pal, t);
-    else drawIdlePose(ctx, o, pal, t);
-  }
-
-  // ---------- 几何：与 CSS 舞台 1864×640 赛场匹配 ----------
-  function computeGeometry(W, H) {
-    const TOP = 30;
-    const BOTTOM = 14;
-    const AREA = H - TOP - BOTTOM;
-    const LANE_H = AREA / 8;
-    return { W, H, TOP, BOTTOM, AREA, LANE_H, START_X: 372, FINISH_X: 1800 };
-  }
-
-  // ---------- 尘土粒子 ----------
-  function spawnDust(a, x, y, spd, color) {
-    const life = 0.3 + Math.random() * 0.3;
-    a.dust.push({
-      x, y: y - Math.random() * 3,
-      vx: -(16 + spd * 70 + Math.random() * 26),
-      vy: -(6 + Math.random() * 26) * (0.4 + spd),
-      life, maxLife: life,
-      size: 1.8 + Math.random() * 3.2,
-      color: Math.random() < 0.32 ? rgba(color, 0.85) : "rgba(205, 220, 255, 0.72)",
-    });
-  }
-
-  function updateDust(ctx, a, dt) {
-    const arr = a.dust;
-    for (let k = arr.length - 1; k >= 0; k -= 1) {
-      const p = arr[k];
-      p.life -= dt;
-      if (p.life <= 0) { arr.splice(k, 1); continue; }
-      p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 12 * dt; p.vx *= (1 - 1.5 * dt); p.size += dt * 4.5;
-      const alpha = (p.life / p.maxLife) * 0.5;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = p.color;
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, TAU); ctx.fill();
-      ctx.restore();
-    }
-  }
-
-  // ---------- 赛道渲染器 ----------
   class TrackRenderer {
     constructor(canvas) {
       this.canvas = canvas;
-      this.ctx = canvas.getContext("2d");
+      this.ctx = canvas.getContext('2d');
       this.q = 1;
-      this.W = 1864;
-      this.H = 640;
-      this.G = computeGeometry(this.W, this.H);
-      this.staticCanvas = null;
-      this.anim = [];
+      this.time = 0;
+      this.phase = 'lobby';
+      this.camLeft = MIN_CAM;
+      this.gateOpen = 0;
+      this.snapCam = false;
+      this.finishFlash = 0;
+      this.dust = [];
+      this.sparks = [];
+      this.bgLayer = null;
+      this.turfTile = null;
+      this.checkerPattern = null;
+      this.lanes = [];
       for (let i = 0; i < 8; i += 1) {
-        this.anim.push({ stride: i * 1.37, dust: [], dustAcc: 0, flash: 0 });
+        this.lanes.push({
+          phase: pseudo(i * 3.17 + 0.4), k: 0, exit: 0, runoff: 0, armRaise: 0, finished: false, rank: 0,
+          connected: true, vDist: 0, color: null, g0: 0,
+        });
       }
-      this.bursts = [];
-      this.rings = [];
-      this.resize();
+      this.setQuality(1);
     }
 
-    /** 由主程序按 devicePixelRatio × 舞台缩放计算清晰度系数 */
     setQuality(q) {
-      const next = clamp(q, 0.8, 2.25);
-      if (Math.abs(next - this.q) < 0.03) return;
-      this.q = next;
-      this.resize();
+      const nq = clamp(Number(q) || 1, 0.75, 2.2);
+      if (this.bgLayer && Math.abs(nq - this.q) < 0.01) return;
+      this.q = nq;
+      this.canvas.width = Math.round(W * nq);
+      this.canvas.height = Math.round(H * nq);
+      this.buildBackground();
+      this.buildTurf();
+      this.buildChecker();
     }
 
-    resize() {
-      const W = this.canvas.clientWidth || 1864;
-      const H = this.canvas.clientHeight || 640;
-      if (W !== this.W || H !== this.H) {
-        this.W = W;
-        this.H = H;
-        this.G = computeGeometry(W, H);
-        this.resetEffects();
+    /** 阶段切换：起跑时开闸；回大厅/倒计时时复位镜头与粒子 */
+    setPhase(prev, next, opts) {
+      const instant = !!(opts && opts.instant);
+      if (next === 'lobby' || next === 'countdown') {
+        this.gateOpen = 0;
+        this.camLeft = MIN_CAM;
+        this.finishFlash = 0;
+        this.dust.length = 0;
+        this.sparks.length = 0;
+        for (const sim of this.lanes) {
+          sim.k = 0; sim.exit = 0; sim.runoff = 0; sim.armRaise = 0; sim.finished = false; sim.rank = 0; sim.vDist = 0;
+          sim.phase = pseudo(sim.phase * 7.7 + 1.3);
+        }
+      } else if (next === 'racing') {
+        if (instant) {
+          this.gateOpen = 1;
+          this.snapCam = true;
+          for (const sim of this.lanes) { sim.exit = 1; }
+        } else {
+          this.gateOpen = 0;
+          for (const sim of this.lanes) { sim.exit = 0; sim.phase = pseudo(sim.phase * 5.1 + 2.7); }
+        }
+      } else if (next === 'finished') {
+        this.gateOpen = 1;
+        if (instant) this.snapCam = true;
+        for (const sim of this.lanes) { sim.exit = 1; }
       }
-      this.canvas.width = Math.max(1, Math.round(W * this.q));
-      this.canvas.height = Math.max(1, Math.round(H * this.q));
-      this.buildStatic();
+      this.phase = next;
+      void prev;
+    }
+
+    getCamera() {
+      return { leftM: this.camLeft, viewM: VIEW_M, pxPerM: PX_PER_M, minCam: MIN_CAM, maxCam: MAX_CAM, raceLen: RACE_LEN };
     }
 
     resetEffects() {
-      this.bursts.length = 0;
-      this.rings.length = 0;
-      for (let i = 0; i < 8; i += 1) {
-        this.anim[i].dust.length = 0;
-        this.anim[i].flash = 0;
-        this.anim[i].dustAcc = 0;
-      }
+      this.dust.length = 0;
+      this.sparks.length = 0;
+      this.finishFlash = 0;
     }
 
-    /** 静态背景层：底色、泳道、里程碑、起终点，一次绘制后每帧贴图 */
-    buildStatic() {
-      const W = this.W;
-      const H = this.H;
-      const q = this.q;
-      const G = this.G;
-      const TOP = G.TOP;
-      const LANE_H = G.LANE_H;
-      const AREA = G.AREA;
-      const START_X = G.START_X;
-      const FINISH_X = G.FINISH_X;
-      const c = document.createElement("canvas");
-      c.width = Math.max(1, Math.round(W * q));
-      c.height = Math.max(1, Math.round(H * q));
-      const g = c.getContext("2d");
+    // ---------- 静态层：看台 / 泛光灯 / 夜空（带视差，缓存到离屏画布） ----------
+    buildBackground() {
+      const q = this.q, LW = 2600, LH = SKY_H;
+      const c = document.createElement('canvas');
+      c.width = Math.round(LW * q); c.height = Math.round(LH * q);
+      const g = c.getContext('2d');
       g.setTransform(q, 0, 0, q, 0, 0);
-
-      const bg = g.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, "#0A1230");
-      bg.addColorStop(0.45, "#080E22");
-      bg.addColorStop(1, "#0B1531");
-      g.fillStyle = bg;
-      g.fillRect(0, 0, W, H);
-
-      const halo = g.createRadialGradient(W * 0.58, -140, 20, W * 0.58, -140, W * 0.62);
-      halo.addColorStop(0, "rgba(96, 136, 255, 0.24)");
-      halo.addColorStop(0.5, "rgba(70, 100, 255, 0.07)");
-      halo.addColorStop(1, "rgba(70, 100, 255, 0)");
-      g.fillStyle = halo;
-      g.fillRect(0, 0, W, H);
-
-      // 左侧信息区压暗（与 DOM 信息卡衔接）
-      const leftFade = g.createLinearGradient(0, 0, 430, 0);
-      leftFade.addColorStop(0, "rgba(5, 8, 18, 0.78)");
-      leftFade.addColorStop(0.62, "rgba(5, 8, 18, 0.3)");
-      leftFade.addColorStop(1, "rgba(5, 8, 18, 0)");
-      g.fillStyle = leftFade;
-      g.fillRect(0, TOP - 14, 430, AREA + 28);
-
-      // 泳道底纹与分隔线
-      for (let i = 0; i < 8; i += 1) {
-        const top = TOP + i * LANE_H;
-        if (i % 2 === 1) {
-          g.fillStyle = "rgba(255, 255, 255, 0.022)";
-          g.fillRect(0, top, W, LANE_H);
+      // 夜空
+      let gr = g.createLinearGradient(0, 0, 0, LH);
+      gr.addColorStop(0, '#03101b'); gr.addColorStop(0.45, '#08222f'); gr.addColorStop(0.82, '#0d3a3d'); gr.addColorStop(1, '#0a282b');
+      g.fillStyle = gr; g.fillRect(0, 0, LW, LH);
+      // 星点
+      for (let i = 0; i < 110; i += 1) {
+        const x = pseudo(i * 3.1 + 1) * LW, y = pseudo(i * 7.3 + 2) * 36, r = 0.5 + pseudo(i + 5) * 0.9;
+        g.fillStyle = 'rgba(200,230,255,' + (0.12 + pseudo(i + 9) * 0.34).toFixed(3) + ')';
+        g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+      }
+      // 远处城市光斑
+      for (let i = 0; i < 80; i += 1) {
+        const x = pseudo(i * 5.7 + 3) * LW, y = 44 + pseudo(i * 2.9 + 8) * 20;
+        const col = i % 3 === 0 ? '255,200,110' : (i % 3 === 1 ? '120,220,255' : '255,120,150');
+        const r = 3 + pseudo(i + 1) * 7;
+        const rg = g.createRadialGradient(x, y, 0, x, y, r);
+        rg.addColorStop(0, 'rgba(' + col + ',0.30)'); rg.addColorStop(1, 'rgba(' + col + ',0)');
+        g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      // 看台主体与顶棚
+      g.fillStyle = '#071a22'; g.fillRect(0, 32, LW, 54);
+      const roof = g.createLinearGradient(0, 4, 0, 32);
+      roof.addColorStop(0, '#0a1d26'); roof.addColorStop(1, '#123640');
+      g.fillStyle = roof; g.beginPath(); g.moveTo(0, 20); g.lineTo(LW, 20); g.lineTo(LW, 31); g.lineTo(0, 31); g.closePath(); g.fill();
+      g.fillStyle = '#06141b'; g.fillRect(0, 29.5, LW, 3.5);
+      g.fillStyle = 'rgba(255,215,120,0.55)'; g.fillRect(0, 30.6, LW, 1.3);
+      // 顶棚支柱
+      for (let x = 60; x < LW; x += 325) {
+        g.fillStyle = '#0d2a33'; g.fillRect(x, 20, 11, 54);
+        g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(x, 20, 2.5, 54);
+      }
+      // 顶棚下沿射灯
+      for (let x = 24; x < LW; x += 54) {
+        const a = 0.4 + 0.35 * pseudo(x);
+        const lg = g.createRadialGradient(x, 35, 0, x, 35, 8);
+        lg.addColorStop(0, 'rgba(255,242,205,' + a + ')'); lg.addColorStop(1, 'rgba(255,235,180,0)');
+        g.fillStyle = lg; g.beginPath(); g.arc(x, 35, 8, 0, TAU); g.fill();
+      }
+      // 观众席
+      g.fillStyle = '#0b2129'; g.fillRect(0, 39, LW, 29);
+      for (let row = 0; row < 5; row += 1) {
+        const y = 42 + row * 5.3;
+        if (row % 2 === 0) { g.fillStyle = 'rgba(255,255,255,0.028)'; g.fillRect(0, y - 2.3, LW, 2.3); }
+        for (let x = (row % 2) * 3; x < LW; x += 6.2) {
+          const p = pseudo(x * 0.37 + row * 11.3);
+          if (p < 0.22) continue;
+          const ccol = CROWD_COLS[Math.floor(pseudo(x * 0.91 + row * 3.7) * CROWD_COLS.length)];
+          g.globalAlpha = 0.30 + 0.50 * pseudo(x + row * 7);
+          g.fillStyle = ccol;
+          g.beginPath(); g.arc(x, y + (pseudo(x * 1.7 + row) - 0.5) * 1.5, 1.15 + pseudo(x * 2.3 + row) * 0.6, 0, TAU); g.fill();
         }
-        const laneBg = g.createLinearGradient(0, top, 0, top + LANE_H);
-        laneBg.addColorStop(0, "rgba(4, 7, 18, 0.42)");
-        laneBg.addColorStop(0.35, "rgba(8, 13, 30, 0)");
-        laneBg.addColorStop(1, "rgba(10, 16, 38, 0.26)");
-        g.fillStyle = laneBg;
-        g.fillRect(0, top, W, LANE_H);
-        const y = top + LANE_H;
-        if (i < 7) {
-          const sep = g.createLinearGradient(300, 0, W, 0);
-          sep.addColorStop(0, "rgba(140, 165, 255, 0)");
-          sep.addColorStop(0.14, "rgba(140, 165, 255, 0.17)");
-          sep.addColorStop(0.8, "rgba(140, 165, 255, 0.12)");
-          sep.addColorStop(1, "rgba(255, 228, 92, 0.22)");
-          g.fillStyle = sep;
-          g.fillRect(300, y - 0.75, W - 300, 1.5);
-        }
       }
-      const topLine = g.createLinearGradient(300, 0, W, 0);
-      topLine.addColorStop(0, "rgba(140, 165, 255, 0)");
-      topLine.addColorStop(0.15, "rgba(140, 165, 255, 0.24)");
-      topLine.addColorStop(1, "rgba(255, 228, 92, 0.24)");
-      g.fillStyle = topLine;
-      g.fillRect(300, TOP - 1, W - 300, 2);
-
-      // 里程碑刻度：每 10 米（以 80 米赛道为基准）
-      g.textBaseline = "middle";
-      g.textAlign = "center";
-      g.font = "700 13px Bahnschrift, \"Microsoft YaHei\", sans-serif";
-      for (let m = 10; m < 80; m += 10) {
-        const x = START_X + (FINISH_X - START_X) * (m / 80);
-        g.strokeStyle = "rgba(190, 210, 255, 0.075)";
-        g.lineWidth = 1.5;
-        g.setLineDash([5, 9]);
-        g.beginPath(); g.moveTo(x, TOP + 2); g.lineTo(x, TOP + AREA); g.stroke();
-        g.setLineDash([]);
-        g.fillStyle = "rgba(196, 212, 255, 0.5)";
-        g.fillText(m + "m", x, TOP - 12);
+      g.globalAlpha = 1;
+      // 前栏杆与 LED 围挡
+      g.fillStyle = '#0a1c24'; g.fillRect(0, 68, LW, 7);
+      g.fillStyle = 'rgba(200,230,240,0.25)'; g.fillRect(0, 68, LW, 1.2);
+      const led = g.createLinearGradient(0, 75, 0, 86);
+      led.addColorStop(0, '#0d2b38'); led.addColorStop(1, '#061720');
+      g.fillStyle = led; g.fillRect(0, 75, LW, 11);
+      g.font = '700 8.5px "Bahnschrift", "Arial Narrow", "Segoe UI", sans-serif';
+      g.textBaseline = 'middle'; g.textAlign = 'left';
+      let sx = 12, k = 0;
+      while (sx < LW - 220) {
+        const txt = LED_TEXTS[k % LED_TEXTS.length];
+        g.fillStyle = k % 2 ? '#FFD86B' : '#9FE6FF';
+        g.fillText(txt, sx, 80.8);
+        const tw2 = g.measureText(txt).width;
+        g.fillStyle = '#FFD86B';
+        g.beginPath(); g.moveTo(sx + tw2 + 12, 78.3); g.lineTo(sx + tw2 + 14.6, 80.8); g.lineTo(sx + tw2 + 12, 83.3); g.lineTo(sx + tw2 + 9.4, 80.8); g.closePath(); g.fill();
+        sx += tw2 + 34; k += 1;
       }
-
-      // 起点线
-      g.save();
-      g.strokeStyle = "rgba(255, 255, 255, 0.6)";
-      g.lineWidth = 2.5;
-      g.shadowColor = "rgba(150, 190, 255, 0.85)";
-      g.shadowBlur = 12;
-      g.beginPath(); g.moveTo(START_X, TOP + 2); g.lineTo(START_X, TOP + AREA - 2); g.stroke();
-      g.restore();
-      for (let i = 0; i < 8; i += 1) {
-        const gy = TOP + i * LANE_H + LANE_H - 10;
-        g.fillStyle = "rgba(255, 255, 255, 0.09)";
-        rr(g, START_X - 22, gy + 5, 44, 4, 2); g.fill();
-      }
-
-      // 起终点文字
-      g.textBaseline = "middle";
-      g.textAlign = "left";
-      g.font = "800 15px \"Microsoft YaHei\", Bahnschrift, sans-serif";
-      g.fillStyle = "rgba(224, 234, 255, 0.86)";
-      g.fillText("起点", START_X - 8, TOP - 12);
-      g.font = "700 12px Bahnschrift, sans-serif";
-      g.fillStyle = "rgba(170, 190, 235, 0.55)";
-      g.fillText("START", START_X + 30, TOP - 11);
-      g.textAlign = "right";
-      g.font = "800 15px \"Microsoft YaHei\", Bahnschrift, sans-serif";
-      g.fillStyle = "rgba(255, 238, 170, 0.94)";
-      g.fillText("终点", W - 16, TOP - 12);
-      g.font = "700 12px Bahnschrift, sans-serif";
-      g.fillStyle = "rgba(255, 228, 150, 0.62)";
-      g.fillText("FINISH", W - 54, TOP - 11);
-
-      // 终点格纹门
-      const stripW = 20;
-      const cellW = stripW / 2;
-      const cellH = LANE_H / 10;
-      g.save();
-      g.beginPath(); g.rect(FINISH_X - stripW / 2, TOP, stripW, AREA); g.clip();
-      g.fillStyle = "#070C1B";
-      g.fillRect(FINISH_X - stripW / 2, TOP, stripW, AREA);
-      const rows = Math.ceil(AREA / cellH);
-      for (let r = 0; r < rows; r += 1) {
-        for (let k = 0; k < 2; k += 1) {
-          if ((r + k) % 2 === 0) {
-            g.fillStyle = "rgba(244, 247, 255, 0.92)";
-            g.fillRect(FINISH_X - stripW / 2 + k * cellW, TOP + r * cellH, cellW, cellH + 0.6);
+      // 泛光灯塔
+      const towers = [280, 940, 1600, 2260];
+      for (const tx of towers) {
+        const beam = g.createLinearGradient(tx, 14, tx, 86);
+        beam.addColorStop(0, 'rgba(255,244,214,0.20)'); beam.addColorStop(1, 'rgba(255,244,214,0)');
+        g.fillStyle = beam;
+        g.beginPath(); g.moveTo(tx - 24, 16); g.lineTo(tx + 24, 16); g.lineTo(tx + 130, 86); g.lineTo(tx - 130, 86); g.closePath(); g.fill();
+        g.fillStyle = '#0b222b'; g.fillRect(tx - 3, 16, 6, 62);
+        g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(tx - 3, 16, 1.5, 62);
+        // 灯光桁架与灯塔斜撑
+        g.strokeStyle = 'rgba(140,190,205,0.28)'; g.lineWidth = 1.4;
+        g.beginPath(); g.moveTo(tx - 42, 26); g.lineTo(tx - 6, 62); g.moveTo(tx + 42, 26); g.lineTo(tx + 6, 62); g.stroke();
+        g.fillStyle = '#122c36'; rr(g, tx - 42, 26, 84, 3, 1.5); g.fill();
+        rr(g, tx - 40, 3, 80, 23, 4);
+        g.fillStyle = '#0f242e'; g.fill();
+        g.strokeStyle = 'rgba(150,200,214,0.35)'; g.lineWidth = 1; g.stroke();
+        g.fillStyle = 'rgba(3,12,16,0.7)'; g.fillRect(tx - 39, 13.6, 78, 1.6);
+        for (let r = 0; r < 2; r += 1) {
+          for (let ci = 0; ci < 6; ci += 1) {
+            const lx = tx - 29 + ci * 11.6, ly = 9.2 + r * 8.6;
+            const gl = g.createRadialGradient(lx, ly, 0, lx, ly, 8);
+            gl.addColorStop(0, 'rgba(255,250,225,0.80)'); gl.addColorStop(0.35, 'rgba(255,236,180,0.30)'); gl.addColorStop(1, 'rgba(255,220,150,0)');
+            g.fillStyle = gl; g.beginPath(); g.arc(lx, ly, 8, 0, TAU); g.fill();
+            g.fillStyle = '#FFF6DA'; g.beginPath(); g.arc(lx, ly, 1.9, 0, TAU); g.fill();
           }
         }
       }
-      g.restore();
-      g.save();
-      g.shadowColor = "rgba(255, 220, 90, 0.95)";
-      g.shadowBlur = 22;
-      g.fillStyle = "#FFE45C";
-      g.fillRect(FINISH_X - stripW / 2 - 4, TOP, 3, AREA);
-      g.fillRect(FINISH_X + stripW / 2 + 1, TOP, 3, AREA);
-      g.restore();
-      const finishGlow = g.createLinearGradient(FINISH_X + 10, 0, W, 0);
-      finishGlow.addColorStop(0, "rgba(255, 220, 90, 0.17)");
-      finishGlow.addColorStop(1, "rgba(255, 220, 90, 0)");
-      g.fillStyle = finishGlow;
-      g.fillRect(FINISH_X + 10, TOP, W - FINISH_X - 10, AREA);
-
-      // 底部渐隐
-      const btm = g.createLinearGradient(0, TOP + AREA, 0, H);
-      btm.addColorStop(0, "rgba(4, 7, 18, 0)");
-      btm.addColorStop(1, "rgba(4, 7, 18, 0.6)");
-      g.fillStyle = btm;
-      g.fillRect(0, TOP + AREA, W, H - TOP - AREA);
-
-      this.staticCanvas = c;
+      this.bgLayer = c;
+      this.bgW = LW;
     }
 
-    /** 冲线反馈：粒子爆发、扩散光环与泳道闪光 */
-    triggerFinish(lane, color) {
-      if (lane < 0 || lane > 7) return;
-      const G = this.G;
-      const col = normalizeHex(color);
-      const top = G.TOP + lane * G.LANE_H;
-      const groundY = top + G.LANE_H - 10;
-      const cx = G.FINISH_X;
-      const cy = groundY - 30;
-      this.anim[lane].flash = 1;
-      const palette = ["#FFFFFF", "#FFE45C", col, "#2ED9FF", "#FF7EC8"];
-      for (let i = 0; i < 58; i += 1) {
-        const ang = Math.random() * TAU;
-        const power = 50 + Math.random() * 260;
-        const life = 0.55 + Math.random() * 0.65;
-        this.bursts.push({
-          x: cx + (Math.random() - 0.5) * 18,
-          y: cy + (Math.random() - 0.5) * 22,
-          vx: Math.cos(ang) * power + 36,
-          vy: Math.sin(ang) * power - 110,
-          life, maxLife: life,
-          size: 2.4 + Math.random() * 4.4,
-          color: palette[(Math.random() * palette.length) | 0],
-          shape: Math.random() < 0.55 ? "rect" : "circle",
-          rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 14, grav: 540,
+    // ---------- 静态层：草皮草叶纹理（与世界对齐平铺） ----------
+    buildTurf() {
+      const q = this.q, tw = 512, th = LANES_BOT - LANES_TOP;
+      const c = document.createElement('canvas');
+      c.width = Math.round(tw * q); c.height = Math.round(th * q);
+      const g = c.getContext('2d');
+      g.setTransform(q, 0, 0, q, 0, 0);
+      for (let i = 0; i < 420; i += 1) {
+        const x = pseudo(i * 2.17 + 1) * tw, y = pseudo(i * 4.31 + 2) * th;
+        const light = pseudo(i * 1.37 + 5) > 0.45;
+        g.strokeStyle = light
+          ? 'rgba(130,215,150,' + (0.07 + 0.13 * pseudo(i + 3)).toFixed(3) + ')'
+          : 'rgba(4,44,28,' + (0.09 + 0.15 * pseudo(i + 7)).toFixed(3) + ')';
+        g.lineWidth = 1.1; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + (pseudo(i + 11) - 0.5) * 2.6, y - 2.4 - pseudo(i + 13) * 2.6); g.stroke();
+      }
+      for (let i = 0; i < 80; i += 1) {
+        const x = pseudo(i * 3.3 + 21) * tw, y = pseudo(i * 5.1 + 22) * th;
+        g.fillStyle = 'rgba(214,236,160,' + (0.08 + 0.14 * pseudo(i + 31)).toFixed(3) + ')';
+        g.fillRect(x, y, 1.7, 1.2);
+      }
+      this.turfTile = c;
+    }
+
+    buildChecker() {
+      const c = document.createElement('canvas'); c.width = 16; c.height = 16;
+      const g = c.getContext('2d');
+      for (let r = 0; r < 2; r += 1) {
+        for (let col = 0; col < 2; col += 1) {
+          g.fillStyle = (r + col) % 2 === 0 ? '#F7F5EE' : '#0D1B22';
+          g.fillRect(col * 8, r * 8, 8, 8);
+        }
+      }
+      this.checkerPattern = this.ctx.createPattern(c, 'repeat');
+    }
+
+    // ---------- 粒子 ----------
+    spawnDust(lane, wx, k, legIdx) {
+      const n = k > 0.62 ? 2 : 1;
+      for (let j = 0; j < n; j += 1) {
+        const grass = Math.random() < 0.26;
+        const life = 0.42 + Math.random() * 0.46;
+        this.dust.push({
+          lane, x: wx + (Math.random() - 0.5) * 0.14, y: 1 + Math.random() * 3,
+          vx: -(0.35 + Math.random() * 0.9) * (0.55 + k), vy: 12 + Math.random() * 26 * (0.55 + k),
+          life, maxLife: life, r: 2.0 + Math.random() * 2.2 + k * 1.5, grass, front: legIdx >= 2,
         });
       }
-      this.rings.push({ x: cx, y: cy + 8, life: 0.5, maxLife: 0.5, r0: 10, r1: 100, color: "#FFE45C" });
-      this.rings.push({ x: cx, y: cy + 8, life: 0.42, maxLife: 0.42, r0: 6, r1: 68, color: col });
+      while (this.dust.length > 150) this.dust.shift();
     }
 
-    drawBursts(ctx, dt) {
-      for (let i = this.bursts.length - 1; i >= 0; i -= 1) {
-        const p = this.bursts[i];
-        p.life -= dt;
-        if (p.life <= 0) { this.bursts.splice(i, 1); continue; }
-        p.vy += p.grav * dt;
-        p.vx *= 1 - 1.2 * dt;
-        p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
-        ctx.save();
-        ctx.globalAlpha = clamp(p.life / p.maxLife, 0, 1);
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rot);
-        ctx.fillStyle = p.color;
-        if (p.shape === "rect") {
-          ctx.fillRect(-p.size, -p.size * 0.45, p.size * 2, p.size * 0.9);
-        } else {
-          ctx.beginPath(); ctx.arc(0, 0, p.size * 0.85, 0, TAU); ctx.fill();
-        }
-        ctx.restore();
+    /** 冲线金色闪光 + 火花（由主程序在选手 finished 由 false→true 时调用） */
+    triggerFinish(lane, color, rank) {
+      this.finishFlash = 1;
+      const gy = groundY(lane);
+      for (let i = 0; i < 24; i += 1) {
+        const ang = -Math.PI * (0.12 + Math.random() * 0.76);
+        const sp = 130 + Math.random() * 330;
+        const life = 0.65 + Math.random() * 0.65;
+        this.sparks.push({
+          wx: RACE_LEN + (Math.random() - 0.5) * 0.3, dx: 0, y: gy - 10 + (Math.random() - 0.5) * 26,
+          vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, life, maxLife: life,
+          size: 1.8 + Math.random() * 2.4, grav: 640,
+          color: i % 3 === 0 ? '#FFFFFF' : (i % 3 === 1 ? '#FFD86B' : (color || '#FFD86B')),
+        });
       }
-      for (let i = this.rings.length - 1; i >= 0; i -= 1) {
-        const r = this.rings[i];
-        r.life -= dt;
-        if (r.life <= 0) { this.rings.splice(i, 1); continue; }
-        const k = 1 - r.life / r.maxLife;
-        const radius = r.r0 + (r.r1 - r.r0) * (1 - (1 - k) * (1 - k));
-        ctx.save();
-        ctx.globalAlpha = clamp(r.life / r.maxLife, 0, 1);
-        ctx.strokeStyle = r.color;
-        ctx.lineWidth = 2 + 5 * (r.life / r.maxLife);
-        ctx.beginPath(); ctx.arc(r.x, r.y, radius, 0, TAU); ctx.stroke();
-        ctx.restore();
-      }
+      while (this.sparks.length > 150) this.sparks.shift();
+      void rank;
     }
 
-    /** 每帧调用的主渲染：scene = { phase, time, dt, lanes, raceDistanceM } */
-    render(scene) {
-      const ctx = this.ctx;
-      const G = this.G;
-      const W = this.W;
-      const TOP = G.TOP;
-      const LANE_H = G.LANE_H;
-      const START_X = G.START_X;
-      const FINISH_X = G.FINISH_X;
+    // ---------- 每帧模拟 ----------
+    update(dt, scene) {
       const phase = scene.phase;
-      const time = scene.time;
-      const dt = clamp(scene.dt || 0, 0, 0.05);
-      const raceDist = scene.raceDistanceM || 80;
-      // 背景
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.globalAlpha = 1;
-      ctx.drawImage(this.staticCanvas, 0, 0);
-      ctx.setTransform(this.q, 0, 0, this.q, 0, 0);
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      const runnerScale = clamp(LANE_H * 0.00855, 0.42, 0.66);
+      const lanes = Array.isArray(scene.lanes) ? scene.lanes : [];
+      const isRace = phase === 'racing';
+      const targetGate = phase === 'racing' || phase === 'finished' ? 1 : 0;
+      const gRate = phase === 'finished' ? 7 : 12;
+      this.gateOpen += (targetGate - this.gateOpen) * (1 - Math.exp(-dt * gRate));
+      if (Math.abs(targetGate - this.gateOpen) < 0.002) this.gateOpen = targetGate;
 
-      // 1) 泳道状态：空道流光虚线 / 占用道染色与冲线闪光
+      let leader = 0;
       for (let i = 0; i < 8; i += 1) {
-        const L = scene.lanes[i];
-        if (!L) continue;
-        const top = TOP + i * LANE_H;
-        const cy = top + LANE_H * 0.5;
-        const color = normalizeHex(L.color);
-        const a = this.anim[i];
-        if (a.flash > 0) {
-          a.flash = Math.max(0, a.flash - dt * 1.9);
-          const fl = a.flash;
-          const fg = ctx.createLinearGradient(START_X - 120, 0, FINISH_X + 30, 0);
-          fg.addColorStop(0, rgba(color, 0));
-          fg.addColorStop(0.25, rgba(color, 0.3 * fl));
-          fg.addColorStop(0.8, "rgba(255, 255, 255, " + (0.24 * fl).toFixed(3) + ")");
-          fg.addColorStop(1, rgba(color, 0.22 * fl));
-          ctx.fillStyle = fg;
-          ctx.fillRect(START_X - 120, top + 1, W - START_X + 100, LANE_H - 2);
-        }
-        if (!L.occupied) {
-          ctx.save();
-          // 流动虚线跑道
-          ctx.strokeStyle = rgba(color, 0.3);
-          ctx.lineWidth = 2;
-          ctx.setLineDash([12, 14]);
-          ctx.lineDashOffset = -time * 26;
-          ctx.beginPath(); ctx.moveTo(START_X - 8, cy + 24); ctx.lineTo(FINISH_X - 34, cy + 24); ctx.stroke();
-          ctx.setLineDash([]);
-          // 方向箭头
-          ctx.strokeStyle = rgba(color, 0.24);
-          ctx.lineWidth = 2;
-          for (let k = 0; k < 4; k += 1) {
-            const ax = START_X + 330 + k * 330;
-            if (ax > FINISH_X - 70) break;
-            ctx.beginPath(); ctx.moveTo(ax - 7, cy + 13); ctx.lineTo(ax + 2, cy + 21); ctx.lineTo(ax - 7, cy + 29); ctx.stroke();
-          }
-          // 空位水印
-          ctx.textBaseline = "middle";
-          ctx.textAlign = "left";
-          ctx.font = "800 21px \"Microsoft YaHei\", sans-serif";
-          ctx.fillStyle = rgba(color, 0.42);
-          ctx.fillText("空位 " + pad2(i + 1), START_X + 16, cy - 9);
-          ctx.font = "700 11px Bahnschrift, sans-serif";
-          ctx.fillStyle = "rgba(170, 188, 235, 0.32)";
-          ctx.fillText("EMPTY LANE · SCAN TO JOIN", START_X + 112, cy - 8);
-          ctx.restore();
+        const sim = this.lanes[i];
+        const pl = lanes[i];
+        if (!pl || !pl.occupied) {
+          sim.k += (0 - sim.k) * (1 - Math.exp(-dt * 6));
+          sim.exit = 0; sim.runoff = 0; sim.armRaise = 0; sim.finished = false; sim.rank = 0;
+          sim.connected = true; sim.vDist = 0; sim.color = null;
           continue;
         }
-        // 占用道：颜色洗染 + 底部霓虹光带
-        const wash = ctx.createLinearGradient(START_X - 120, 0, FINISH_X + 24, 0);
-        wash.addColorStop(0, rgba(color, 0));
-        wash.addColorStop(0.12, rgba(color, 0.11));
-        wash.addColorStop(0.6, rgba(color, 0.05));
-        wash.addColorStop(1, rgba(color, 0.09));
-        ctx.fillStyle = wash;
-        ctx.fillRect(START_X - 120, top + 1, FINISH_X + 24 - (START_X - 120), LANE_H - 2);
-        const lineG = ctx.createLinearGradient(START_X - 120, 0, FINISH_X + 26, 0);
-        lineG.addColorStop(0, rgba(color, 0));
-        lineG.addColorStop(0.12, rgba(color, 0.82));
-        lineG.addColorStop(0.86, rgba(color, 0.56));
-        lineG.addColorStop(1, rgba(color, 0.18));
-        ctx.save();
-        ctx.shadowColor = rgba(color, 0.85);
-        ctx.shadowBlur = 10;
-        ctx.fillStyle = lineG;
-        ctx.fillRect(START_X - 120, top + LANE_H - 3, FINISH_X + 26 - (START_X - 120), 2.6);
-        ctx.restore();
-      }
-
-      // 2) 选手：尘土、速度线、投影、角色
-      for (let i = 0; i < 8; i += 1) {
-        const L = scene.lanes[i];
-        if (!L) continue;
-        const a = this.anim[i];
-        updateDust(ctx, a, dt);
-        if (!L.occupied) continue;
-        const top = TOP + i * LANE_H;
-        const groundY = top + LANE_H - 10;
-        const x = START_X + (FINISH_X - START_X) * clamp(L.vDist / raceDist, 0, 1);
-        const color = normalizeHex(L.color);
-        const spd = clamp(L.vSpeed || 0, 0, 1);
-        const offline = L.connected === false;
-        let mode;
-        if (phase === "lobby") mode = "idle";
-        else if (phase === "countdown") mode = "ready";
-        else if (L.finished || phase === "finished") mode = "celebrate";
-        else mode = "run";
-        if (mode === "run") {
-          if (!offline) {
-            const cadence = 1.7 + 2.55 * spd;
-            a.stride += dt * cadence * TAU;
-            a.dustAcc += dt * (6 + 44 * spd);
-            while (a.dustAcc >= 1) {
-              a.dustAcc -= 1;
-              if (a.dust.length < 34) spawnDust(a, x - 12 + (Math.random() - 0.5) * 8, groundY - 1, spd, color);
+        const dist = clamp(Number(pl.vDist) || 0, 0, RACE_LEN);
+        sim.vDist = dist;
+        if (dist > leader) leader = dist;
+        const wasFinished = sim.finished;
+        sim.finished = pl.finished === true;
+        sim.rank = pl.rank || 0;
+        sim.connected = pl.connected !== false;
+        sim.color = pl.color || null;
+        // 出闸平移
+        const exitTarget = isRace || phase === 'finished' ? 1 : 0;
+        sim.exit += (exitTarget - sim.exit) * (1 - Math.exp(-dt * (exitTarget ? 13 : 20)));
+        if (Math.abs(exitTarget - sim.exit) < 0.004) sim.exit = exitTarget;
+        // 步态强度
+        let targetK = 0, kRate = 6;
+        if (isRace && !sim.finished) { targetK = sim.connected ? clamp(Number(pl.vSpeed) || 0, 0, 1) : 0; kRate = 9; }
+        else if (sim.finished) { targetK = 0; kRate = 1.55; }
+        else if (phase === 'finished') { targetK = 0; kRate = 4.5; }
+        sim.k += (targetK - sim.k) * (1 - Math.exp(-dt * kRate));
+        if (sim.k < 0.004) sim.k = 0;
+        if (sim.k > 1.05) sim.k = 1.05;
+        // 步态相位推进 + 落蹄扬尘
+        if (sim.k > 0.035) {
+          const gp = window.ScreenHorse.gaitParams(clamp(sim.k, 0, 1));
+          const freq = gp.freq * (0.92 + i * 0.021);
+          sim.g0 = sim.phase;
+          sim.phase = fract(sim.phase + dt * freq);
+          if (isRace && sim.k > 0.09) {
+            const wxm = dist + sim.runoff - (1 - sim.exit) * GATE_HORSE_M;
+            const sx = (wxm - this.camLeft) * PX_PER_M;
+            if (sx > 340 && sx < 1960) {
+              const OFF = [0.0, 0.10, 0.44, 0.56];
+              for (let li = 0; li < 4; li += 1) {
+                if (crossOffset(sim.g0, sim.phase, OFF[li])) {
+                  this.spawnDust(i, wxm + (li >= 2 ? 0.30 : -0.34), clamp(sim.k, 0, 1), li);
+                }
+              }
             }
           }
-        } else {
-          a.dustAcc = 0;
         }
-        // 速度线
-        if (mode === "run" && !offline && spd > 0.16) {
-          ctx.save();
-          const n = 3 + Math.round(spd * 3);
-          for (let k = 0; k < n; k += 1) {
-            const ly = groundY - 15 - k * 10 - (k % 2) * 3;
-            const len = 26 + spd * 48 + Math.sin(time * 22 + i * 1.7 + k * 2.1) * 8;
-            const off = 18 + (k % 2) * 8 + Math.sin(time * 17 + k) * 4;
-            ctx.strokeStyle = rgba(color, 0.1 + spd * 0.36);
-            ctx.lineWidth = 2.2 - (k % 2) * 0.6;
-            ctx.beginPath(); ctx.moveTo(x - off - len, ly); ctx.lineTo(x - off, ly); ctx.stroke();
-          }
-          ctx.restore();
-        }
-        // 投影
-        ctx.save();
-        const shW = 22 + spd * 6;
-        const sh = ctx.createRadialGradient(x, groundY + 3, 1, x, groundY + 3, shW);
-        sh.addColorStop(0, "rgba(0, 0, 0, 0.55)");
-        sh.addColorStop(1, "rgba(0, 0, 0, 0)");
-        ctx.fillStyle = sh;
-        ctx.beginPath(); ctx.ellipse(x, groundY + 3, shW, 7, 0, 0, TAU); ctx.fill();
-        ctx.restore();
-        // 选手本体
-        ctx.save();
-        ctx.translate(x, groundY);
-        ctx.scale(runnerScale, runnerScale);
-        if (offline) ctx.globalAlpha = 0.5;
-        drawRunner(ctx, {
-          color, lane: i, mode, time, seed: i * 0.9,
-          stride: a.stride, speedNorm: spd,
-        });
-        ctx.restore();
+        // 冲线后的减速滑行偏移（按名次错开，避免同一位置重叠）
+        let runoffTarget = 0;
+        if (sim.finished) runoffTarget = 1.5 + Math.max(0, 4 - (sim.rank || 8)) * 0.85;
+        sim.runoff += (runoffTarget - sim.runoff) * (1 - Math.exp(-dt * (sim.finished ? 1.9 : 8)));
+        // 庆祝举臂
+        const armTarget = sim.finished ? 1 : 0;
+        sim.armRaise += (armTarget - sim.armRaise) * (1 - Math.exp(-dt * 3.6));
+        if (sim.armRaise < 0.004) sim.armRaise = 0;
+        void wasFinished;
       }
 
-      // 3) 冲线粒子与光环
-      this.drawBursts(ctx, dt);
+      // 跟随镜头
+      let camTarget;
+      if (phase === 'lobby' || phase === 'countdown') camTarget = MIN_CAM;
+      else camTarget = clamp(leader - AHEAD_M, MIN_CAM, MAX_CAM);
+      const camRate = phase === 'lobby' || phase === 'countdown' ? 9 : 7.2;
+      if (this.snapCam) { this.camLeft = camTarget; this.snapCam = false; }
+      else this.camLeft += (camTarget - this.camLeft) * (1 - Math.exp(-dt * camRate));
+      if (Math.abs(camTarget - this.camLeft) < 0.004) this.camLeft = camTarget;
+
+      // 粒子更新
+      for (let i = this.dust.length - 1; i >= 0; i -= 1) {
+        const p = this.dust[i];
+        p.life -= dt;
+        if (p.life <= 0) { this.dust.splice(i, 1); continue; }
+        p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 34 * dt; p.vx *= 1 - 0.9 * dt;
+      }
+      for (let i = this.sparks.length - 1; i >= 0; i -= 1) {
+        const p = this.sparks[i];
+        p.life -= dt;
+        if (p.life <= 0) { this.sparks.splice(i, 1); continue; }
+        p.dx += p.vx * dt; p.y += p.vy * dt; p.vy += p.grav * dt; p.vx *= 1 - 0.6 * dt;
+      }
+      if (this.finishFlash > 0) this.finishFlash = Math.max(0, this.finishFlash - dt / 0.62);
+    }
+
+    // ---------- 绘制 ----------
+    drawBackground(ctx, cam) {
+      const off = mod(-cam * PX_PER_M * 0.22, this.bgW);
+      ctx.drawImage(this.bgLayer, -off, 0, this.bgW, SKY_H);
+      ctx.drawImage(this.bgLayer, this.bgW - off, 0, this.bgW, SKY_H);
+      // 地平线雾化，让看台与广告板分层
+      const hz = ctx.createLinearGradient(0, 66, 0, AD_TOP);
+      hz.addColorStop(0, 'rgba(4,16,20,0)'); hz.addColorStop(1, 'rgba(4,16,20,0.72)');
+      ctx.fillStyle = hz; ctx.fillRect(0, 66, W, AD_TOP - 66);
+    }
+
+    drawAdBoards(ctx, cam) {
+      const boardM = 13, bw = boardM * PX_PER_M;
+      const first = Math.floor(cam / boardM) - 1;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, AD_TOP, W, AD_BOT - AD_TOP); ctx.clip();
+      for (let idx = first; idx < first + 8; idx += 1) {
+        const x = (idx * boardM - cam) * PX_PER_M;
+        if (x > W || x + bw < 0) continue;
+        const st = AD_STYLES[mod(idx, AD_STYLES.length)];
+        ctx.fillStyle = '#06141a'; ctx.fillRect(x, AD_TOP, bw, AD_BOT - AD_TOP);
+        const g = ctx.createLinearGradient(0, AD_TOP, 0, AD_BOT);
+        g.addColorStop(0, st.bg); g.addColorStop(1, st.bg);
+        ctx.fillStyle = st.bg; ctx.fillRect(x + 3, AD_TOP + 2, bw - 7, AD_BOT - AD_TOP - 4);
+        ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(x + 3, AD_TOP + 2, bw - 7, 3);
+        ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(x + 3, AD_BOT - 5, bw - 7, 3);
+        ctx.fillStyle = st.fg;
+        ctx.font = '800 12px "Bahnschrift", "Arial Narrow", "Microsoft YaHei", "Segoe UI", sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(st.text, x + (bw - 4) / 2, AD_TOP + (AD_BOT - AD_TOP) / 2 + 0.5);
+      }
+      ctx.restore();
+      ctx.fillStyle = 'rgba(3,12,16,0.9)'; ctx.fillRect(0, AD_BOT - 1.5, W, 1.5);
+    }
+
+    drawRailAndTurf(ctx, cam) {
+      ctx.fillStyle = '#0b1a1d'; ctx.fillRect(0, RAIL_Y, W, LANES_TOP - RAIL_Y);
+      // 草皮底色 + 割草条纹（与世界对齐，5m 一条）
+      ctx.fillStyle = '#1b7a44'; ctx.fillRect(0, LANES_TOP, W, H - LANES_TOP);
+      const stripeM = 5, sw = stripeM * PX_PER_M;
+      const firstS = Math.floor(cam / stripeM);
+      for (let idx = firstS; idx < firstS + 13; idx += 1) {
+        const x = (idx * stripeM - cam) * PX_PER_M;
+        ctx.fillStyle = idx % 2 === 0 ? '#22894f' : '#1a7441';
+        ctx.fillRect(x, LANES_TOP, sw + 0.6, LANES_BOT - LANES_TOP);
+      }
+      // 草叶纹理平铺（世界锚定）
+      const tileW = 512;
+      let tx = -mod(cam * PX_PER_M, tileW);
+      for (; tx < W; tx += tileW) ctx.drawImage(this.turfTile, tx, LANES_TOP, tileW, LANES_BOT - LANES_TOP);
+      // 赛道明暗层次
+      const shade = ctx.createLinearGradient(0, LANES_TOP, 0, LANES_BOT);
+      shade.addColorStop(0, 'rgba(255,255,255,0.05)'); shade.addColorStop(0.45, 'rgba(0,0,0,0)'); shade.addColorStop(1, 'rgba(0,0,0,0.12)');
+      ctx.fillStyle = shade; ctx.fillRect(0, LANES_TOP, W, LANES_BOT - LANES_TOP);
+      // 分道线
+      for (let i = 1; i < 8; i += 1) {
+        const y = LANES_TOP + i * LANE_H;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.18)' : 'rgba(8,28,24,0.22)';
+        ctx.fillRect(0, y - 0.9, W, 1.8);
+        ctx.fillStyle = 'rgba(255,255,255,0.10)';
+        ctx.fillRect(0, y + 0.9, W, 1.2);
+      }
+      // 上栏杆（白色栏杆 + 立柱，随镜头滚动）
+      ctx.fillStyle = '#E9EEF0'; ctx.fillRect(0, RAIL_Y + 1, W, 2.6);
+      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, RAIL_Y + 3.6, W, 1.2);
+      for (let n = Math.floor(cam / 2.5); n <= Math.floor((cam + VIEW_M) / 2.5) + 1; n += 1) {
+        const x = (n * 2.5 - cam) * PX_PER_M;
+        ctx.fillStyle = '#DDE5E8'; ctx.fillRect(x - 1.5, RAIL_Y + 0.5, 3, LANES_TOP - RAIL_Y - 1);
+        ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(x + 1.5, RAIL_Y + 0.5, 1, LANES_TOP - RAIL_Y - 1);
+      }
+      // 底部收边
+      ctx.fillStyle = '#0e3b29'; ctx.fillRect(0, LANES_BOT, W, H - LANES_BOT);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0, LANES_BOT, W, 1.5);
+      ctx.fillStyle = '#E9EEF0'; ctx.fillRect(0, LANES_BOT + 2, W, 1.6);
+    }
+
+    drawMarkers(ctx, cam) {
+      const startM = Math.ceil(cam / 10) * 10;
+      ctx.save();
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+      for (let w = startM; w <= Math.floor(cam + VIEW_M); w += 10) {
+        if (w < 0 || w > 200) continue;
+        const x = (w - cam) * PX_PER_M;
+        // 横跨赛道的淡刻度线
+        ctx.fillStyle = 'rgba(255,255,255,0.09)';
+        ctx.fillRect(x - 0.75, LANES_TOP, 1.5, LANES_BOT - LANES_TOP);
+        // 距离牌（贴近上栏杆下方）
+        const major = w % 50 === 0;
+        const label = w === 0 ? 'START' : (w === 200 ? 'FINISH' : w + 'm');
+        const bw = major ? 52 : 36;
+        rr(ctx, x + 5, LANES_TOP + 4, bw, 17, 4);
+        ctx.fillStyle = major ? 'rgba(246,196,83,0.94)' : 'rgba(4,18,22,0.66)';
+        ctx.fill();
+        ctx.strokeStyle = major ? 'rgba(60,42,8,0.65)' : 'rgba(255,255,255,0.22)';
+        ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = major ? '#16222A' : '#EAF3F5';
+        ctx.font = '800 ' + (major ? 10.5 : 10) + 'px "Bahnschrift", "Arial Narrow", "Segoe UI", sans-serif';
+        if (w !== 200) ctx.fillText(label, x + 5 + bw / 2, LANES_TOP + 13);
+      }
+      ctx.restore();
+    }
+
+    drawGantry(ctx, cam) {
+      const fx = (RACE_LEN - cam) * PX_PER_M;
+      if (fx < -160 || fx > 2080) return;
+      // 顶部柔和金色光晕
+      const halo = ctx.createRadialGradient(fx, 46, 6, fx, 46, 120);
+      halo.addColorStop(0, 'rgba(255,220,130,0.22)'); halo.addColorStop(1, 'rgba(255,220,130,0)');
+      ctx.fillStyle = halo; ctx.fillRect(fx - 120, 0, 240, 130);
+      // 立柱
+      for (const off of [-34, 34]) {
+        const px = fx + off;
+        const pg = ctx.createLinearGradient(px - 5, 0, px + 5, 0);
+        pg.addColorStop(0, '#182f39'); pg.addColorStop(0.5, '#dfe8ec'); pg.addColorStop(1, '#5b7280');
+        ctx.fillStyle = pg; ctx.fillRect(px - 4.5, 56, 9, 554);
+        ctx.fillStyle = '#0c1a20'; ctx.fillRect(px - 6.5, 604, 13, 6);
+        ctx.fillStyle = 'rgba(255,216,107,0.8)'; ctx.fillRect(px - 1.2, 66, 2.4, 534);
+      }
+      // 顶梁
+      rr(ctx, fx - 80, 27, 160, 31, 6);
+      const bg = ctx.createLinearGradient(fx, 27, fx, 58);
+      bg.addColorStop(0, '#12303a'); bg.addColorStop(1, '#07161d');
+      ctx.fillStyle = bg; ctx.fill();
+      ctx.strokeStyle = '#E9BE5D'; ctx.lineWidth = 1.6; ctx.stroke();
+      for (let r = 0; r < 2; r += 1) {
+        for (let cI = 0; cI < 4; cI += 1) {
+          ctx.fillStyle = (r + cI) % 2 === 0 ? '#F5F1E6' : '#16232B';
+          ctx.fillRect(fx - 75 + cI * 7, 33 + r * 9, 7, 9);
+          ctx.fillStyle = (r + cI) % 2 === 0 ? '#16232B' : '#F5F1E6';
+          ctx.fillRect(fx + 47 + cI * 7, 33 + r * 9, 7, 9);
+        }
+      }
+      ctx.fillStyle = '#FFE08A';
+      ctx.font = '800 17px "Bahnschrift", "Arial Narrow", "Segoe UI", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('FINISH', fx, 42.5);
+      // PHOTO FINISH 牌与摄影机
+      rr(ctx, fx - 46, 62, 92, 17, 4);
+      ctx.fillStyle = '#F2C555'; ctx.fill();
+      ctx.strokeStyle = '#5A4315'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#132029';
+      ctx.font = '800 9.5px "Bahnschrift", "Segoe UI", sans-serif';
+      ctx.fillText('PHOTO FINISH', fx, 71);
+      rr(ctx, fx + 50, 60, 17, 10, 2); ctx.fillStyle = '#dfe8ec'; ctx.fill();
+      ctx.fillStyle = '#0e1c22'; ctx.fillRect(fx + 42, 62.5, 9, 5);
+      // 终点格纹带
+      if (this.checkerPattern) {
+        ctx.fillStyle = this.checkerPattern;
+        ctx.fillRect(fx - 8, LANES_TOP, 16, LANES_BOT - LANES_TOP);
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillRect(fx - 9.5, LANES_TOP, 1.5, LANES_BOT - LANES_TOP);
+      ctx.fillRect(fx + 8, LANES_TOP, 1.5, LANES_BOT - LANES_TOP);
+    }
+
+    drawGateFrames(ctx, cam, scene) {
+      const x0 = (GATE_BACK_M - cam) * PX_PER_M, x1 = (GATE_FRONT_M - cam) * PX_PER_M;
+      if (x1 < -80 || x0 > W + 40) return;
+      const lanes = scene.lanes || [];
+      for (let i = 0; i < 8; i += 1) {
+        const top = LANES_TOP + i * LANE_H, bot = top + LANE_H;
+        // 闸厢内部阴影
+        ctx.fillStyle = 'rgba(4,14,16,0.46)';
+        ctx.fillRect(x0, top + 3, x1 - x0, LANE_H - 5);
+        ctx.fillStyle = 'rgba(210,190,130,0.16)';
+        ctx.fillRect(x0, bot - 6, x1 - x0, 5);
+        // 后柱与前柱
+        ctx.fillStyle = '#7f929d'; ctx.fillRect(x0 - 3, top, 5, LANE_H);
+        ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(x0 - 3, top, 1.5, LANE_H);
+        const pg = ctx.createLinearGradient(x1 - 4, 0, x1 + 4, 0);
+        pg.addColorStop(0, '#f0f4f6'); pg.addColorStop(0.55, '#b9c6ce'); pg.addColorStop(1, '#65767f');
+        ctx.fillStyle = pg; ctx.fillRect(x1 - 3, top, 7, LANE_H);
+        // 顶梁
+        ctx.fillStyle = '#90a2ad'; ctx.fillRect(x0 - 3, top - 1, x1 - x0 + 7, 4.5);
+        ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(x0 - 3, top + 3.5, x1 - x0 + 7, 1.2);
+        // 号码牌（玩家颜色）
+        const pl = lanes[i];
+        const col = pl && pl.occupied ? pl.color : '#5f7b86';
+        rr(ctx, x0 + 10, top - 8, 26, 15, 3.5);
+        ctx.fillStyle = col; ctx.fill();
+        ctx.strokeStyle = 'rgba(4,12,16,0.7)'; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.fillStyle = '#0B1620';
+        ctx.font = '800 10.5px "Bahnschrift", "Arial Narrow", "Segoe UI", sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(i + 1), x0 + 23, top - 0.2);
+        // 顶部警示灯
+        ctx.fillStyle = 'rgba(255,90,70,' + (this.gateOpen > 0.5 ? 0.35 : 0.9) + ')';
+        ctx.beginPath(); ctx.arc(x1 - 8, top - 5, 3, 0, TAU); ctx.fill();
+      }
+      // 起点线（0m）
+      const sx = (0 - cam) * PX_PER_M;
+      if (sx > -10 && sx < W + 10) {
+        ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(sx - 1.5, LANES_TOP, 3, LANES_BOT - LANES_TOP);
+      }
+    }
+
+    drawGateDoors(ctx, cam) {
+      const x1 = (GATE_FRONT_M - cam) * PX_PER_M;
+      if (x1 < -60 || x1 > W + 60 || this.gateOpen > 0.985) return;
+      const open = this.gateOpen;
+      const ease = open * open * (3 - 2 * open);
+      for (let i = 0; i < 8; i += 1) {
+        const top = LANES_TOP + i * LANE_H + 3, bot = top + LANE_H - 6;
+        ctx.save();
+        ctx.translate(x1 - 1, top);
+        ctx.rotate(-ease * 1.2);
+        const h = bot - top;
+        // 闸门挡板（半透明栅格，关闭时能隐约看到马匹）
+        rr(ctx, -1, 0, 8, h, 2);
+        ctx.fillStyle = 'rgba(196,214,222,0.24)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(240,248,250,0.78)'; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.fillStyle = 'rgba(240,248,250,0.55)';
+        ctx.fillRect(-1, h * 0.3, 8, 1.6); ctx.fillRect(-1, h * 0.62, 8, 1.6);
+        ctx.fillStyle = 'rgba(246,196,83,0.9)'; ctx.fillRect(-1, h - 7, 8, 3);
+        ctx.restore();
+      }
+    }
+
+    drawDust(ctx, cam) {
+      if (!this.dust.length) return;
+      for (const p of this.dust) {
+        const a = clamp(p.life / p.maxLife, 0, 1);
+        const sx = (p.x - cam) * PX_PER_M;
+        if (sx < -30 || sx > W + 30) continue;
+        const sy = groundY(p.lane) - p.y;
+        ctx.globalAlpha = a * (p.grass ? 0.62 : 0.44);
+        ctx.fillStyle = p.grass ? '#9cb96c' : '#D8CBA8';
+        ctx.beginPath(); ctx.arc(sx, sy, p.r * (1.7 - a * 0.8), 0, TAU); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    drawSparks(ctx, cam) {
+      if (!this.sparks.length) return;
+      ctx.save();
+      for (const p of this.sparks) {
+        const a = clamp(p.life / 0.5, 0, 1);
+        const sx = (p.wx - cam) * PX_PER_M + p.dx;
+        ctx.globalAlpha = a;
+        ctx.strokeStyle = p.color; ctx.lineWidth = p.size * 0.9; ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(sx - p.vx * 0.035, p.y - p.vy * 0.035); ctx.lineTo(sx, p.y); ctx.stroke();
+        ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.arc(sx, p.y, p.size, 0, TAU); ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    drawFinishFlash(ctx, cam) {
+      if (this.finishFlash <= 0) return;
+      const fx = (RACE_LEN - cam) * PX_PER_M;
+      const a = this.finishFlash;
+      ctx.save();
+      const g = ctx.createLinearGradient(fx - 70, 0, fx + 70, 0);
+      g.addColorStop(0, 'rgba(255,215,110,0)');
+      g.addColorStop(0.5, 'rgba(255,238,176,' + (0.62 * a).toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(255,215,110,0)');
+      ctx.fillStyle = g; ctx.fillRect(fx - 70, 18, 140, 594);
+      ctx.globalAlpha = a; ctx.fillStyle = '#FFEDB0'; ctx.fillRect(fx - 1.5, 24, 3, 586);
+      ctx.restore();
+    }
+
+    drawSpeedLines(ctx, sx, gy, lane, k, time) {
+      ctx.save(); ctx.lineCap = 'round'; ctx.strokeStyle = '#FFFFFF';
+      for (let j = 0; j < 5; j += 1) {
+        const a = pseudo(lane * 13.7 + j * 4.1 + 1.7);
+        const b = pseudo(lane * 7.3 + j * 9.9 + 4.2);
+        const ph = fract(time * (1.5 + a * 1.6) + b);
+        const len = (14 + 38 * k) * (0.6 + 0.5 * b);
+        const lx = sx - 30 - ph * (72 + 62 * k) - a * 26;
+        const ly = gy - 8 - b * 44;
+        ctx.globalAlpha = (1 - ph) * (0.14 + 0.30 * k) * (0.6 + 0.4 * a);
+        ctx.lineWidth = 1.2 + 1.1 * b;
+        ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + len, ly); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    drawHorses(ctx, cam, scene) {
+      const phase = scene.phase;
+      const lanes = scene.lanes || [];
+      const time = this.time;
+      const tension = phase === 'countdown' ? clamp(scene.countdownTension || 0, 0, 1) : 0;
+      for (let i = 0; i < 8; i += 1) {
+        const pl = lanes[i];
+        if (!pl || !pl.occupied) continue;
+        const sim = this.lanes[i];
+        const wx = sim.vDist + sim.runoff - (1 - sim.exit) * GATE_HORSE_M;
+        const sx = (wx - cam) * PX_PER_M;
+        if (sx < -120 || sx > 2048) continue;
+        const gy = groundY(i);
+        let mode;
+        if (phase === 'racing' || phase === 'finished') {
+          if (sim.finished || sim.armRaise > 0.35) mode = 'celebrate';
+          else if (phase === 'finished' && sim.k < 0.07) mode = 'tired';
+          else if (!sim.connected && sim.k < 0.07) mode = 'tired';
+          else mode = 'race';
+        } else mode = 'gate';
+        // 地面投影
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.beginPath(); ctx.ellipse(sx - 2, gy + 2, 31, 5.4, 0, 0, TAU); ctx.fill();
+        ctx.restore();
+        // 速度线（在马的后面）
+        if (sim.k > 0.3 && (phase === 'racing' || phase === 'finished')) {
+          this.drawSpeedLines(ctx, sx, gy, i, clamp(sim.k, 0, 1), time);
+        }
+        window.ScreenHorse.drawHorse(ctx, {
+          x: sx, y: gy, scale: HORSE_SCALE, color: pl.color, lane: i, time: time, seed: i + 0.5,
+          phase: sim.phase, k: sim.k, mode: mode, tension: tension, armRaise: sim.armRaise,
+          alpha: sim.connected ? 1 : 0.55,
+        });
+        // 冲线后的小型名次标签（冲线庆祝阶段）
+        if (sim.finished && sim.armRaise > 0.5 && phase === 'racing') {
+          ctx.save();
+          ctx.globalAlpha = clamp(sim.armRaise, 0, 1) * 0.92;
+          const tag = '#' + (sim.rank || '');
+          const tw = 34;
+          rr(ctx, sx - tw / 2, gy - 74, tw, 18, 6);
+          ctx.fillStyle = sim.rank === 1 ? '#F6C453' : 'rgba(8,22,28,0.82)';
+          ctx.fill();
+          ctx.strokeStyle = sim.rank === 1 ? '#FFF2C2' : 'rgba(255,255,255,0.4)'; ctx.lineWidth = 1.2; ctx.stroke();
+          ctx.fillStyle = sim.rank === 1 ? '#132029' : '#F2F6F7';
+          ctx.font = '800 12px "Bahnschrift", "Arial Narrow", "Segoe UI", sans-serif';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(tag, sx, gy - 64.6);
+          ctx.restore();
+        }
+      }
+    }
+
+    render(scene) {
+      const dt = clamp(Number(scene.dt) || 0, 0, 0.05);
+      this.time = Number(scene.time) || 0;
+      this.update(dt, scene);
+      const ctx = this.ctx, cam = this.camLeft;
+      ctx.setTransform(this.q, 0, 0, this.q, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      this.drawBackground(ctx, cam);
+      this.drawAdBoards(ctx, cam);
+      this.drawRailAndTurf(ctx, cam);
+      this.drawMarkers(ctx, cam);
+      this.drawGantry(ctx, cam);
+      this.drawGateFrames(ctx, cam, scene);
+      this.drawDust(ctx, cam);
+      this.drawHorses(ctx, cam, scene);
+      this.drawGateDoors(ctx, cam);
+      this.drawSparks(ctx, cam);
+      this.drawFinishFlash(ctx, cam);
     }
   }
 
-  // ---------- 领奖台头像：复用同一套选手绘制 ----------
-  function renderRunnerAvatar(canvas, opts) {
-    const size = opts.size || 256;
-    const q = opts.quality || 1;
-    const bw = Math.max(1, Math.round(size * q));
-    if (canvas.width !== bw || canvas.height !== bw) {
-      canvas.width = bw;
-      canvas.height = bw;
-    }
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(q, 0, 0, q, 0, 0);
-    ctx.clearRect(0, 0, size, size);
-    ctx.save();
-    const s = (size - 34) / 108;
-    ctx.translate(size * 0.5, size - 20);
-    ctx.scale(s, s);
-    drawRunner(ctx, { color: opts.color, lane: opts.lane, mode: "celebrate", time: opts.time || 0, seed: opts.seed || 0, speedNorm: 0 });
-    ctx.restore();
-  }
-
-  // ---------- 全屏彩带 ----------
+  // ---------- 彩带（结果页 / 冲线庆祝，覆盖整个舞台） ----------
   class Confetti {
     constructor(canvas) {
       this.canvas = canvas;
-      this.ctx = canvas.getContext("2d");
-      this.W = 1920;
-      this.H = 1080;
-      this.q = 1;
+      this.ctx = canvas.getContext('2d');
+      this.q = 0;
+      this.W = 1920; this.H = 1080;
       this.particles = [];
-      this.active = false;
       this.rainAcc = 0;
-      this.colors = ["#FFE45C", "#FF6A3D", "#2ED9FF", "#B38CFF", "#FF7EC8", "#8BFF5A", "#FFFFFF"];
+      this.active = false;
+      this.colors = ['#FFD84D', '#FF6A3D', '#2ED9FF', '#8BFF5A', '#B38CFF', '#FF7EC8', '#FFA53D', '#5B8CFF', '#FFFFFF'];
       this.resize(1);
     }
-
     resize(q) {
-      const next = clamp(q, 0.8, 1.5);
-      if (Math.abs(next - this.q) < 0.03) return;
-      this.q = next;
-      this.canvas.width = Math.round(this.W * this.q);
-      this.canvas.height = Math.round(this.H * this.q);
+      const nq = clamp(Number(q) || 1, 0.6, 1.6);
+      if (this.q === nq && this.canvas.width) return;
+      this.q = nq;
+      this.canvas.width = Math.round(1920 * nq);
+      this.canvas.height = Math.round(1080 * nq);
     }
-
-    clear() {
-      this.particles.length = 0;
-      this.rainAcc = 0;
-      this.active = false;
-      const ctx = this.ctx;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    }
-
-    burst(x, y, count, angle, spread, power, extraColors) {
-      const colors = extraColors && extraColors.length ? this.colors.concat(extraColors) : this.colors;
+    burst(x, y, count, angle, power, life, colors) {
+      const cols = colors && colors.length ? colors : this.colors;
       for (let i = 0; i < count; i += 1) {
-        const a = angle + (Math.random() - 0.5) * spread;
-        const p = power * (0.35 + Math.random() * 0.65);
-        const life = 2.4 + Math.random() * 2.4;
+        const a = angle + (Math.random() - 0.5) * 0.85;
+        const sp = power * (0.45 + Math.random() * 0.85);
+        const lf = life * (0.7 + Math.random() * 0.6);
         this.particles.push({
-          x, y, vx: Math.cos(a) * p, vy: Math.sin(a) * p,
-          w: 7 + Math.random() * 8, h: 4 + Math.random() * 5,
-          color: colors[(Math.random() * colors.length) | 0],
-          rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 12,
-          flip: Math.random() * TAU, vf: 5 + Math.random() * 9,
-          life, maxLife: life,
-          grav: 420 + Math.random() * 160,
-          shape: Math.random() < 0.18 ? "circle" : "rect",
-          drag: Math.random() < 0.3 ? 0.9 : 1.6,
+          x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+          w: 7 + Math.random() * 8, h: 4 + Math.random() * 4,
+          color: cols[(Math.random() * cols.length) | 0],
+          rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 9,
+          flip: Math.random() * TAU, vf: 5 + Math.random() * 7,
+          life: lf, maxLife: lf, grav: 260 + Math.random() * 160,
+          shape: Math.random() < 0.22 ? 'circle' : 'rect', drag: 0.55,
         });
       }
       this.active = true;
     }
-
-    /** raining=true 时持续飘落少量彩带；无粒子且不飘落时自动清屏休眠 */
+    clear() {
+      this.particles.length = 0;
+      this.active = false;
+      this.rainAcc = 0;
+      this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    }
     update(dt, time, raining) {
-      if (!this.active) return;
-      const ctx = this.ctx;
       if (raining) {
-        this.rainAcc += dt * 14;
-        while (this.rainAcc >= 1) {
-          this.rainAcc -= 1;
-          if (this.particles.length < 240) {
-            const life = 4.2 + Math.random() * 1.6;
-            this.particles.push({
-              x: Math.random() * this.W, y: -20,
-              vx: (Math.random() - 0.5) * 60, vy: 110 + Math.random() * 160,
-              w: 6 + Math.random() * 8, h: 4 + Math.random() * 4,
-              color: this.colors[(Math.random() * this.colors.length) | 0],
-              rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 8,
-              flip: Math.random() * TAU, vf: 4 + Math.random() * 7,
-              life, maxLife: life,
-              grav: 90 + Math.random() * 60,
-              shape: Math.random() < 0.2 ? "circle" : "rect",
-              drag: 0.25,
-            });
-          }
+        this.rainAcc += dt;
+        while (this.rainAcc > 0.045) {
+          this.rainAcc -= 0.045;
+          const lf = 2.6 + Math.random() * 1.4;
+          this.particles.push({
+            x: Math.random() * 1920, y: -20, vx: (Math.random() - 0.5) * 70, vy: 105 + Math.random() * 150,
+            w: 6 + Math.random() * 8, h: 4 + Math.random() * 4,
+            color: this.colors[(Math.random() * this.colors.length) | 0],
+            rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 8,
+            flip: Math.random() * TAU, vf: 4 + Math.random() * 7,
+            life: lf, maxLife: lf, grav: 90 + Math.random() * 60,
+            shape: Math.random() < 0.2 ? 'circle' : 'rect', drag: 0.25,
+          });
         }
+        this.active = true;
       } else {
         this.rainAcc = 0;
       }
+      if (!this.active) return;
+      const ctx = this.ctx;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
       ctx.setTransform(this.q, 0, 0, this.q, 0, 0);
@@ -914,18 +835,17 @@
         if (p.life <= 0) continue;
         p.vy += p.grav * dt;
         p.vx += Math.sin(time * 3 + p.flip) * 26 * dt;
-        p.vx *= 1 - p.drag * dt;
-        p.vy *= 1 - 0.22 * dt;
+        p.vx *= 1 - p.drag * dt; p.vy *= 1 - 0.22 * dt;
         p.x += p.vx * dt; p.y += p.vy * dt;
         p.rot += p.vr * dt; p.flip += p.vf * dt;
-        if (p.y > this.H + 40 || p.x < -60 || p.x > this.W + 60) { p.life = 0; continue; }
+        if (p.y > 1120 || p.x < -70 || p.x > 1990) { p.life = 0; continue; }
         alive += 1;
         ctx.save();
         ctx.globalAlpha = clamp(p.life / 0.6, 0, 1);
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rot + Math.sin(p.flip) * 0.6);
         ctx.fillStyle = p.color;
-        if (p.shape === "circle") {
+        if (p.shape === 'circle') {
           ctx.beginPath(); ctx.arc(0, 0, p.w * 0.42, 0, TAU); ctx.fill();
         } else {
           const sy = Math.cos(p.flip);
@@ -939,11 +859,18 @@
         this.active = false;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-      } else if (this.particles.length > alive + 40) {
+      } else if (this.particles.length > alive + 60) {
         this.particles = this.particles.filter((p) => p.life > 0);
       }
     }
   }
 
-  window.ScreenTrack = { TrackRenderer, Confetti, renderRunnerAvatar, computeGeometry };
+  function renderHorseAvatar(canvas, opts) {
+    if (window.ScreenHorse) window.ScreenHorse.renderAvatar(canvas, opts);
+  }
+
+  window.ScreenTrack = {
+    TrackRenderer, Confetti, renderHorseAvatar,
+    WORLD: { W, H, PX_PER_M, VIEW_M, MIN_CAM, MAX_CAM, LANES_TOP, LANE_H, LANES_BOT, SKY_H, RACE_LEN, groundY },
+  };
 })();

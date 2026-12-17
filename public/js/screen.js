@@ -1,29 +1,22 @@
-/* Shake Rush 大屏端 · 主程序：网络 / 状态机 / 各阶段 UI / 主持人控制 / 渲染调度 */
+/* Shake Rush 大屏端 v0.1.1 · 主程序：网络 / 状态机 / 转播 UI（赛道信息条、实时榜单、收尾窗口、官方成绩）/ 主持人控制 / 渲染调度 */
 (function () {
   'use strict';
 
-  // ===================== 常量与默认配置 =====================
   const PHASES = ['lobby', 'countdown', 'racing', 'finished'];
-  const PHASE_ORDER = { lobby: 0, countdown: 1, racing: 2, finished: 3 };
   const LANE_COUNT = 8;
   const HEX_RE = /^#[0-9a-fA-F]{6}$/;
   const DEFAULT_CONFIG = {
-    room: 'MAIN',
-    maxPlayers: 8,
-    maxNameLength: 12,
+    room: 'MAIN', maxPlayers: 8, maxNameLength: 12,
     laneColors: ['#FF6A3D', '#2ED9FF', '#FFD84D', '#8BFF5A', '#B38CFF', '#FF7EC8', '#FFA53D', '#5B8CFF'],
-    tickRate: 30,
-    countdownMs: 3000,
-    raceDurationMs: 30000,
-    raceDistanceM: 80,
-    resultMs: 10000,
-    maxSpeedMps: 9.5,
+    tickRate: 30, countdownMs: 3000, raceDurationMs: 30000, raceDistanceM: 200, finishWindowMs: 5000, resultMs: 10000,
+    maxSpeedMps: 8.5, tapRateCap: 8, tapWindowMs: 750, shakeBonusFactor: 0.55,
   };
 
   // ===================== 小工具 =====================
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const pad2 = (n) => String(n).padStart(2, '0');
   const byId = (id) => document.getElementById(id);
+  const fract = (v) => v - Math.floor(v);
 
   function el(tag, cls, text) {
     const node = document.createElement(tag);
@@ -31,13 +24,12 @@
     if (text !== undefined) node.textContent = text;
     return node;
   }
-
   function setText(node, text) {
     if (node && node.textContent !== text) node.textContent = text;
   }
-
-  function setTimeoutSafe(fn, ms) { return window.setTimeout(fn, ms); }
-
+  function setHidden(node, hidden) {
+    if (node && node.hidden !== hidden) node.hidden = hidden;
+  }
   function hexToRgb(hex) {
     const h = HEX_RE.test(hex) ? hex.slice(1) : 'FF6A3D';
     return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16) };
@@ -48,171 +40,94 @@
   }
   function setColorVars(node, color) {
     if (!node) return;
-    node.style.setProperty('--c', color);
-    node.style.setProperty('--rc', color);
-    node.style.setProperty('--c-a20', rgba(color, 0.2));
-    node.style.setProperty('--c-a35', rgba(color, 0.35));
-    node.style.setProperty('--c-a45', rgba(color, 0.45));
-    node.style.setProperty('--c-a70', rgba(color, 0.7));
+    const c = HEX_RE.test(color) ? color : '#FF6A3D';
+    if (node._c === c) return;
+    node._c = c;
+    node.style.setProperty('--c', c);
+    node.style.setProperty('--rc', c);
   }
+  /** 冲线用时 / 比赛计时：mm:ss.cc（向下取到百分秒，避免提前进位） */
+  function formatTime(ms) {
+    const v = Math.max(0, Number(ms) || 0);
+    const csTotal = Math.floor(v / 10 + 1e-6);
+    const cs = csTotal % 100;
+    const s = Math.floor(csTotal / 100) % 60;
+    const m = Math.floor(csTotal / 6000);
+    return pad2(m) + ':' + pad2(s) + '.' + pad2(cs);
+  }
+  function resultText(p) {
+    if (p.finished) return '冲线 ' + formatTime(p.finishTimeMs == null ? 0 : p.finishTimeMs);
+    return '未完赛 · ' + clamp(Number(p.distance) || 0, 0, 1e6).toFixed(1) + ' m';
+  }
+  function fmtKmh(speedNorm, cfg) { return (clamp(Number(speedNorm) || 0, 0, 1.2) * cfg.maxSpeedMps * 3.6).toFixed(1); }
 
   // ===================== DOM 引用 =====================
   const dom = {
-    stage: byId('stage'),
-    phaseRail: byId('phaseRail'),
-    raceClock: byId('raceClock'),
-    rcRound: byId('rcRound'),
-    rcLabel: byId('rcLabel'),
-    rcDigits: byId('rcDigits'),
-    rcBar: byId('rcBar'),
-    netPill: byId('netPill'),
-    netText: byId('netText'),
-    netLat: byId('netLat'),
-    netBanner: byId('netBanner'),
-    netBannerText: byId('netBannerText'),
-    soundBtn: byId('soundBtn'),
-    soundLabel: byId('soundLabel'),
-    fsBtn: byId('fsBtn'),
-    fsLabel: byId('fsLabel'),
-    trackCanvas: byId('trackCanvas'),
-    laneInfos: byId('laneInfos'),
-    fxCanvas: byId('fxCanvas'),
-    countdownOverlay: byId('countdownOverlay'),
-    cdDigit: byId('cdDigit'),
-    cdRing: byId('cdRing'),
-    cdDistance: byId('cdDistance'),
-    goFlash: byId('goFlash'),
+    stage: byId('stage'), viewport: byId('viewport'),
+    netPill: byId('netPill'), netText: byId('netText'), netLat: byId('netLat'), netBanner: byId('netBanner'), netBannerText: byId('netBannerText'),
+    soundBtn: byId('soundBtn'), soundLabel: byId('soundLabel'), fsBtn: byId('fsBtn'), fsLabel: byId('fsLabel'),
+    raceClock: byId('raceClock'), rcRound: byId('rcRound'), rcLabel: byId('rcLabel'), rcDigits: byId('rcDigits'), rcUnit: byId('rcUnit'),
+    rcRemain: byId('rcRemain'), closingBox: byId('closingBox'), closingSec: byId('closingSec'), rcBar: byId('rcBar'), clockRem: byId('clockRem'),
+    liveChip: byId('liveChip'), liveChipText: byId('liveChipText'), arenaRound: byId('arenaRound'), miniCam: byId('miniCam'), miniDots: byId('miniDots'),
+    trackCanvas: byId('trackCanvas'), laneInfos: byId('laneInfos'),
+    closingBanner: byId('closingBanner'), closingBannerSec: byId('closingBannerSec'), closingFirst: byId('closingFirst'),
+    finishStamp: byId('finishStamp'), finishStampRank: byId('finishStampRank'), finishStampName: byId('finishStampName'), finishStampTime: byId('finishStampTime'), finishFeed: byId('finishFeed'),
+    countdownOverlay: byId('countdownOverlay'), cdDigit: byId('cdDigit'), cdRing: byId('cdRing'), goFlash: byId('goFlash'), cdLights: document.querySelectorAll('.cd-lights i'),
+    heroRound: byId('heroRound'), joinCard: byId('joinCard'), qrBox: byId('qrBox'), qrImg: byId('qrImg'), qrFallback: byId('qrFallback'), qrFallbackText: byId('qrFallbackText'),
+    joinUrl: byId('joinUrl'), joinCount: byId('joinCount'), joinMax: byId('joinMax'), joinDots: byId('joinDots'), joinStatus: byId('joinStatus'), joinStatusText: byId('joinStatusText'),
     toasts: byId('toasts'),
-    qrBox: byId('qrBox'),
-    qrImg: byId('qrImg'),
-    qrFallback: byId('qrFallback'),
-    qrFallbackText: byId('qrFallbackText'),
-    joinUrl: byId('joinUrl'),
-    joinCount: byId('joinCount'),
-    joinMax: byId('joinMax'),
-    joinDots: byId('joinDots'),
-    joinStatus: byId('joinStatus'),
-    joinStatusText: byId('joinStatusText'),
-    guideTag: byId('guideTag'),
-    guideInfo: byId('guideInfo'),
-    hostRound: byId('hostRound'),
-    startBtn: byId('startBtn'),
-    startBtnLabel: byId('startBtnLabel'),
-    startBtnSub: byId('startBtnSub'),
-    resetBtnLobby: byId('resetBtnLobby'),
-    hostMsg: byId('hostMsg'),
-    lbSub: byId('lbSub'),
-    lbLiveText: byId('lbLiveText'),
-    lbGhosts: byId('lbGhosts'),
-    lbCards: byId('lbCards'),
-    resetBtnRace: byId('resetBtnRace'),
-    results: byId('results'),
-    resultsEyebrow: byId('resultsEyebrow'),
-    resultsChip: byId('resultsChip'),
-    resultsDist: byId('resultsDist'),
-    podium1: byId('podium1'),
-    podium2: byId('podium2'),
-    podium3: byId('podium3'),
-    boardCount: byId('boardCount'),
-    boardList: byId('boardList'),
-    autoNextSec: byId('autoNextSec'),
-    autoNextBar: byId('autoNextBar'),
-    autoNextRound: byId('autoNextRound'),
-    resultsResetBtn: byId('resultsResetBtn'),
-    tickerRound: byId('tickerRound'),
-    tickerRound2: byId('tickerRound2'),
-    tplCrown: byId('tplCrown'),
+    guideTag: byId('guideTag'), guideInfo: byId('guideInfo'), hostRound: byId('hostRound'), startBtn: byId('startBtn'), startBtnLabel: byId('startBtnLabel'), startBtnSub: byId('startBtnSub'), hostMsg: byId('hostMsg'),
+    lbLive: byId('lbLive'), lbLiveText: byId('lbLiveText'), lbSub: byId('lbSub'), lbNote: byId('lbNote'), resetBtnRace: byId('resetBtnRace'), lbView: byId('lbView'), lbCards: byId('lbCards'),
+    results: byId('results'), resultsEyebrow: byId('resultsEyebrow'), resultsChip: byId('resultsChip'), resultsDist: byId('resultsDist'),
+    podium1: byId('podium1'), podium2: byId('podium2'), podium3: byId('podium3'), boardCount: byId('boardCount'), boardList: byId('boardList'),
+    autoNextSec: byId('autoNextSec'), autoNextBar: byId('autoNextBar'), autoNextRound: byId('autoNextRound'), resultsResetBtn: byId('resultsResetBtn'),
+    tickerRound: byId('tickerRound'), tickerRound2: byId('tickerRound2'), tplCrown: byId('tplCrown'), fxCanvas: byId('fxCanvas'),
   };
 
   // ===================== 运行状态 =====================
   const app = {
     config: normalizeConfig(DEFAULT_CONFIG),
-    joinInfo: null,
-    joinInfoAttempts: 0,
-    phase: 'lobby',
-    round: 0,
-    players: [],
-    lanes: [],
-    joinDots: [],
-    // 网络
-    ws: null,
-    wsOpen: false,
-    everOnline: false,
-    hasState: false,
-    hasAppliedState: false,
-    sfxAllowed: false,
-    netState: 'connecting',
-    reconnectAttempt: 0,
-    reconnectTimer: 0,
-    pingTimer: 0,
-    pingSeq: 0,
-    pings: new Map(),
-    latency: null,
-    lastTickTime: -Infinity,
-    lastStateTime: -Infinity,
-    // 计时（本地性能时钟外推）
-    timer: { endsAt: 0, totalMs: 1 },
-    cd: { digit: 0 },
-    urgent: false,
-    // 结果页
-    results: { open: false, signature: '', avatars: [], timerEndsAt: 0, totalMs: 10000, lastSec: -1 },
-    // 主持人操作
-    startPending: false,
-    startPendingTimer: 0,
-    resetPending: false,
-    resetPendingTimer: 0,
-    hostMsgTimer: 0,
-    // 其它
-    soundOn: false,
-    timeSec: 0,
-    lastFrame: 0,
-    uiAcc: 0,
-    avatarAcc: 0,
-    goFlashTimer: 0,
-    startBtnW: 0,
-    pixelQuality: 1,
-    lastJoinCount: -1,
+    joinInfo: null, joinInfoAttempts: 0, lastJoinCount: -1,
+    phase: 'lobby', round: 0, closing: false, clockMode: '',
+    players: [], lanes: [], joinDots: [], miniDots: [],
+    ws: null, wsOpen: false, everOnline: false, hasAppliedState: false, sfxAllowed: false,
+    netState: 'connecting', reconnectAttempt: 0, reconnectTimer: 0, pingTimer: 0, pingSeq: 0, pings: new Map(), latency: null,
+    lastTickTime: -Infinity, lastStateTime: -Infinity,
+    timer: { endsAt: 0, totalMs: 1, remMs: 0 },
+    elapsedMs: 0, elapsedStamp: 0, lastClosingSec: -1, lastCdDigit: 0, cdLightsOn: -1,
+    results: { open: false, signature: '', avatars: [], lastSec: -1 },
+    startPending: false, startPendingTimer: 0, resetPending: false, resetPendingTimer: 0, hostMsgTimer: 0,
+    finishStampTimer: 0, goTimer: 0,
+    soundOn: false, timeSec: 0, lastFrame: 0, uiAcc: 0, miniAcc: 0, avatarAcc: 0, hoofAcc: 0,
+    pixelQuality: 1, lbPitch: 206, urgent: false,
   };
 
   let audio = null;
   let track = null;
   let confetti = null;
-  let CD_RING_C = 1005.31;
+  let CD_RING_C = 829.38;
   const lbCards = new Map();
 
   // ===================== 配置与数据规范化 =====================
   function normalizeConfig(raw) {
     const c = {
-      room: DEFAULT_CONFIG.room,
-      maxPlayers: DEFAULT_CONFIG.maxPlayers,
-      maxNameLength: DEFAULT_CONFIG.maxNameLength,
-      laneColors: DEFAULT_CONFIG.laneColors.slice(),
-      tickRate: DEFAULT_CONFIG.tickRate,
-      countdownMs: DEFAULT_CONFIG.countdownMs,
-      raceDurationMs: DEFAULT_CONFIG.raceDurationMs,
-      raceDistanceM: DEFAULT_CONFIG.raceDistanceM,
-      resultMs: DEFAULT_CONFIG.resultMs,
-      maxSpeedMps: DEFAULT_CONFIG.maxSpeedMps,
+      room: DEFAULT_CONFIG.room, maxPlayers: DEFAULT_CONFIG.maxPlayers, maxNameLength: DEFAULT_CONFIG.maxNameLength,
+      laneColors: DEFAULT_CONFIG.laneColors.slice(), tickRate: DEFAULT_CONFIG.tickRate, countdownMs: DEFAULT_CONFIG.countdownMs,
+      raceDurationMs: DEFAULT_CONFIG.raceDurationMs, raceDistanceM: DEFAULT_CONFIG.raceDistanceM, finishWindowMs: DEFAULT_CONFIG.finishWindowMs,
+      resultMs: DEFAULT_CONFIG.resultMs, maxSpeedMps: DEFAULT_CONFIG.maxSpeedMps, tapRateCap: DEFAULT_CONFIG.tapRateCap,
+      tapWindowMs: DEFAULT_CONFIG.tapWindowMs, shakeBonusFactor: DEFAULT_CONFIG.shakeBonusFactor,
     };
-    const number = (key, lo, hi) => {
-      const v = raw ? Number(raw[key]) : NaN;
-      if (Number.isFinite(v)) c[key] = clamp(v, lo, hi);
-    };
-    if (raw && typeof raw === 'object') {
-      if (typeof raw.room === 'string' && raw.room) c.room = raw.room;
-      number('maxPlayers', 1, 8);
-      number('maxNameLength', 1, 32);
-      number('tickRate', 1, 120);
-      number('countdownMs', 500, 30000);
-      number('raceDurationMs', 3000, 600000);
-      number('raceDistanceM', 10, 100000);
-      number('resultMs', 1000, 120000);
-      number('maxSpeedMps', 0.1, 100);
-      if (Array.isArray(raw.laneColors)) {
-        for (let i = 0; i < LANE_COUNT; i += 1) {
-          const v = raw.laneColors[i];
-          if (typeof v === 'string' && HEX_RE.test(v)) c.laneColors[i] = v;
-        }
+    if (!raw || typeof raw !== 'object') return c;
+    if (typeof raw.room === 'string' && raw.room) c.room = raw.room;
+    const num = (key, lo, hi) => { const v = Number(raw[key]); if (Number.isFinite(v)) c[key] = clamp(v, lo, hi); };
+    num('maxPlayers', 1, 8); num('maxNameLength', 1, 32); num('tickRate', 1, 120);
+    num('countdownMs', 500, 30000); num('raceDurationMs', 3000, 600000); num('raceDistanceM', 10, 100000);
+    num('finishWindowMs', 0, 60000); num('resultMs', 1000, 120000); num('maxSpeedMps', 0.1, 100);
+    num('tapRateCap', 0.5, 30); num('tapWindowMs', 100, 5000); num('shakeBonusFactor', 0, 2);
+    if (Array.isArray(raw.laneColors)) {
+      for (let i = 0; i < LANE_COUNT; i += 1) {
+        const v = raw.laneColors[i];
+        if (typeof v === 'string' && HEX_RE.test(v)) c.laneColors[i] = v;
       }
     }
     return c;
@@ -221,8 +136,8 @@
   function normalizePlayers(rawList) {
     const out = [];
     if (!Array.isArray(rawList)) return out;
-    const usedLanes = new Set();
-    const usedIds = new Set();
+    const cfg = app.config;
+    const usedLanes = new Set(), usedIds = new Set();
     for (let i = 0; i < rawList.length; i += 1) {
       const raw = rawList[i];
       if (!raw || typeof raw !== 'object') continue;
@@ -230,84 +145,94 @@
       if (!Number.isInteger(lane) || lane < 0 || lane >= LANE_COUNT || usedLanes.has(lane)) continue;
       let id = typeof raw.id === 'string' && raw.id ? raw.id : 'p?' + lane;
       if (usedIds.has(id)) id = id + '#' + lane;
-      usedLanes.add(lane);
-      usedIds.add(id);
-      const color = (typeof raw.color === 'string' && HEX_RE.test(raw.color)) ? raw.color : app.config.laneColors[lane];
+      usedLanes.add(lane); usedIds.add(id);
+      const color = typeof raw.color === 'string' && HEX_RE.test(raw.color) ? raw.color : cfg.laneColors[lane];
+      const finished = raw.finished === true;
+      let finishTimeMs = null;
+      if (finished) {
+        const ft = Number(raw.finishTimeMs);
+        finishTimeMs = Number.isFinite(ft) ? Math.max(0, Math.round(ft)) : null;
+      }
       out.push({
         id,
-        name: typeof raw.name === 'string' ? raw.name : '选手',
-        color,
-        lane,
+        name: typeof raw.name === 'string' && raw.name ? raw.name : '选手',
+        color, lane,
         connected: raw.connected !== false,
-        distance: clamp(Number(raw.distance) || 0, 0, app.config.raceDistanceM),
+        distance: clamp(Number(raw.distance) || 0, 0, cfg.raceDistanceM),
         speed: clamp(Number(raw.speed) || 0, 0, 2),
-        finished: raw.finished === true,
-        rank: Number.isFinite(Number(raw.rank)) ? Number(raw.rank) | 0 : 0,
-        button: raw.button === true,
+        finished, finishTimeMs,
+        rank: Number.isFinite(Number(raw.rank)) ? Math.max(0, Math.floor(Number(raw.rank))) : 0,
+        tapRate: clamp(Number(raw.tapRate) || 0, 0, cfg.tapRateCap),
         shake: clamp(Number(raw.shake) || 0, 0, 1),
+        _fxDone: false,
       });
     }
     out.sort((a, b) => a.lane - b.lane);
     return out;
   }
 
-  // ===================== 音效 =====================
-  function sfx(name) {
-    if (!audio || !app.soundOn) return;
-    audio.play(name);
-  }
+  function sfx(name) { if (audio && app.soundOn) audio.play(name); }
 
   // ===================== 舞台缩放与画布清晰度 =====================
   function fitStage() {
-    const vw = window.innerWidth || 1920;
-    const vh = window.innerHeight || 1080;
+    const vw = window.innerWidth || 1920, vh = window.innerHeight || 1080;
     const k = clamp(Math.min(vw / 1920, vh / 1080), 0.2, 4);
-    const dpr = window.devicePixelRatio || 1;
     dom.stage.style.setProperty('--k', String(Math.round(k * 100000) / 100000));
-    app.pixelQuality = clamp(dpr * k, 1, 2.25);
+    const dpr = window.devicePixelRatio || 1;
+    app.pixelQuality = clamp(dpr * k, 1, 2);
     if (track) track.setQuality(app.pixelQuality);
     if (confetti) confetti.resize(clamp(dpr * k, 1, 1.5));
+    measureLb();
+  }
+  function measureLb() {
+    const w = dom.lbView.clientWidth || 1642;
+    app.lbPitch = Math.max(150, (w - 200) / 7);
   }
 
-  // ===================== 泳道信息卡 DOM =====================
+  // ===================== 左侧赛道信息条 DOM =====================
   function createLaneRuntime() {
     app.lanes = [];
     for (let i = 0; i < LANE_COUNT; i += 1) {
       app.lanes.push({
-        index: i,
-        player: null,
-        color: app.config.laneColors[i],
-        v: { dist: 0, speed: 0, shake: 0 },
-        dom: null,
+        index: i, player: null, color: app.config.laneColors[i],
+        v: { dist: 0, speed: 0 }, dom: null, miniDot: null,
       });
     }
   }
 
   function buildLaneDom() {
-    const G = track.G;
     dom.laneInfos.replaceChildren();
     for (let i = 0; i < LANE_COUNT; i += 1) {
-      const info = el('div', 'lane-info is-empty');
-      info.dataset.lane = String(i);
-      info.style.top = (G.TOP + i * G.LANE_H + G.LANE_H / 2 - 29).toFixed(2) + 'px';
-      const stripe = el('i', 'li-stripe');
+      const lane = app.lanes[i];
+      const root = el('div', 'lane-info is-empty');
+      root.dataset.lane = String(i);
       const no = el('span', 'li-no', pad2(i + 1));
       const main = el('div', 'li-main');
-      const topRow = el('div', 'li-top');
-      const name = el('span', 'li-name', '空位 ' + pad2(i + 1));
-      const tag = el('span', 'li-tag', 'WAITING');
-      topRow.append(name, tag);
+      const top = el('div', 'li-top');
+      const name = el('span', 'li-name', '待定');
+      const tag = el('span', 'li-tag', '虚位以待');
+      top.append(name, tag);
+      const sub = el('div', 'li-sub');
+      const speed = el('span', 'li-speed', '0.0');
+      speed.append(el('small', '', 'km/h'));
+      const tap = el('span', 'li-tap', '手速 ');
+      const tapB = el('b', '', '0.0');
+      tap.append(tapB);
+      const result = el('span', 'li-result', '');
+      result.hidden = true;
+      sub.append(speed, tap, result);
+      main.append(top, sub);
+      const rank = el('span', 'li-rank', '–');
       const bar = el('div', 'li-bar');
       const barFill = el('i');
       bar.append(barFill);
-      main.append(topRow, bar);
-      const rankBox = el('div', 'li-rank');
-      const rankTxt = el('span', 'li-rank-txt', '–');
-      rankBox.append(rankTxt);
-      info.append(stripe, no, main, rankBox);
-      dom.laneInfos.append(info);
-      app.lanes[i].dom = { root: info, stripe, no, name, tag, bar, barFill, rankBox, rankTxt, cache: {} };
-      setColorVars(info, app.config.laneColors[i]);
+      root.append(no, main, rank, bar);
+      dom.laneInfos.append(root);
+      lane.dom = {
+        root, no, name, tag, speed, speedNum: speed.firstChild, tap, tapB, result, rank, barFill,
+        cache: { name: null, tag: null, tagKind: null, rank: null, scale: -1, speed: null, tap: null, result: null, resultCls: null, hidden: null, cls: null },
+      };
+      setColorVars(root, app.config.laneColors[i]);
     }
   }
 
@@ -319,69 +244,148 @@
     setColorVars(d.root, color);
     d.root.classList.toggle('is-empty', !p);
     if (p) {
-      setText(d.name, p.name);
-      const len = Array.from(p.name).length;
-      const fs = len <= 6 ? 22 : len <= 8 ? 19 : len <= 10 ? 16 : 14;
-      d.name.style.fontSize = fs + 'px';
-    } else {
-      setText(d.name, '空位 ' + pad2(lane.index + 1));
-      d.name.style.fontSize = '19px';
+      if (d.cache.name !== p.name) {
+        d.cache.name = p.name;
+        d.name.textContent = p.name;
+        const len = Array.from(p.name).length;
+        d.name.style.fontSize = len <= 6 ? '16.5px' : len <= 8 ? '15px' : len <= 10 ? '13.5px' : '12.5px';
+      }
+    } else if (d.cache.name !== '') {
+      d.cache.name = '';
+      d.name.textContent = '待定';
+      d.name.style.fontSize = '14.5px';
     }
-    d.cache = {};
+  }
+
+  function setLaneSub(d, mode) {
+    // mode: 'empty' | 'note' | 'live' | 'result' | 'off'
+    const c = d.cache;
+    const key = mode;
+    if (c.hidden === key) return;
+    c.hidden = key;
+    const showSpeed = key === 'live';
+    const showResult = key === 'note' || key === 'result' || key === 'off';
+    setHidden(d.speed, !showSpeed);
+    setHidden(d.tap, !showSpeed);
+    setHidden(d.result, !showResult);
+  }
+
+  function setLaneTag(d, text, kind) {
+    const c = d.cache;
+    if (c.tag !== text) { c.tag = text; d.tag.textContent = text; }
+    if (c.tagKind !== kind) { c.tagKind = kind; if (kind) d.tag.dataset.kind = kind; else d.tag.removeAttribute('data-kind'); }
+  }
+  function setLaneResult(d, text, cls) {
+    const c = d.cache;
+    if (c.result !== text) { c.result = text; d.result.textContent = text; }
+    if (c.resultCls !== cls) {
+      c.resultCls = cls;
+      d.result.className = 'li-result' + (cls ? ' ' + cls : '');
+    }
+  }
+  function setLaneVisibilityClass(d, cls) {
+    if (d.cache.cls === cls) return;
+    d.cache.cls = cls;
+    const keepFlash = d.root.classList.contains('just-finished');
+    d.root.className = 'lane-info' + (cls ? ' ' + cls : '') + (keepFlash ? ' just-finished' : '');
+  }
+
+  function computeOrder() {
+    // 实时排序：已冲线按 rank；未完赛按距离降序；无 rank 时回退按距离 / lane
+    const arr = [];
+    for (const lane of app.lanes) if (lane.player) arr.push(lane);
+    arr.sort((a, b) => {
+      const pa = a.player, pb = b.player;
+      const ra = pa.rank > 0 ? pa.rank : 0, rb = pb.rank > 0 ? pb.rank : 0;
+      if (ra !== rb) { if (ra === 0) return 1; if (rb === 0) return -1; return ra - rb; }
+      const da = a.v.dist, db = b.v.dist;
+      if (Math.abs(da - db) > 0.01) return db - da;
+      return a.index - b.index;
+    });
+    return arr;
   }
 
   function updateLaneLive() {
-    const phase = app.phase;
-    const cfg = app.config;
+    const phase = app.phase, cfg = app.config, closing = app.closing;
+    const order = computeOrder();
+    const rankByLane = new Map();
+    order.forEach((lane, idx) => rankByLane.set(lane.index, lane.player.rank > 0 && (phase === 'racing' || phase === 'finished') ? lane.player.rank : idx + 1));
+    // 领先者距离（用于差距）
+    let leaderDist = 0;
+    for (const lane of app.lanes) if (lane.player && lane.v.dist > leaderDist) leaderDist = lane.v.dist;
     for (let i = 0; i < LANE_COUNT; i += 1) {
       const lane = app.lanes[i];
       const d = lane.dom;
       if (!d) continue;
       const p = lane.player;
-      const c = d.cache;
       if (!p) {
-        if (c.rank !== 0) {
-          c.rank = 0;
-          d.rankTxt.textContent = '–';
-          d.root.dataset.rank = '0';
-        }
-        d.root.classList.remove('is-offline', 'is-finished');
-        if (c.scale !== 0) { c.scale = 0; d.barFill.style.transform = 'scaleX(0)'; }
-        if (c.tag !== 'WAITING') { c.tag = 'WAITING'; d.tag.textContent = 'WAITING'; }
+        setLaneTag(d, phase === 'lobby' ? '虚位以待' : '空位', null);
+        setLaneResult(d, phase === 'lobby' ? '' : '—', 'is-out');
+        setLaneSub(d, phase === 'lobby' ? 'empty' : 'note');
+        if (d.cache.rank !== 0) { d.cache.rank = 0; d.rank.textContent = '–'; d.root.dataset.rank = '0'; }
+        if (d.cache.scale !== 0) { d.cache.scale = 0; d.barFill.style.transform = 'scaleX(0)'; }
+        setLaneVisibilityClass(d, 'is-empty');
         continue;
       }
-      const rank = p.rank | 0;
-      if (c.rank !== rank) {
-        c.rank = rank;
-        d.rankTxt.textContent = rank > 0 ? String(rank) : '–';
-        d.root.dataset.rank = rank > 0 ? String(rank) : '0';
-      }
+      const rank = rankByLane.get(i) || 0;
       const offline = p.connected === false;
-      if (c.offline !== offline) {
-        c.offline = offline;
-        d.root.classList.toggle('is-offline', offline);
-      }
       const finished = p.finished === true;
-      if (c.finished !== finished) {
-        c.finished = finished;
-        d.root.classList.toggle('is-finished', finished);
+      const raceMode = phase === 'racing' || phase === 'finished';
+      const showRank = (phase === 'lobby' || phase === 'countdown') ? 0 : rank;
+      if (d.cache.rank !== showRank) {
+        d.cache.rank = showRank;
+        d.rank.textContent = showRank > 0 ? String(showRank) : '–';
+        d.root.dataset.rank = showRank > 0 ? String(showRank) : '0';
       }
-      const sc = phase === 'racing' ? clamp(lane.v.speed, 0, 1) : 0;
-      if (Math.abs(sc - (c.scale || 0)) > 0.004) {
-        c.scale = sc;
+      // 速度条
+      const sc = phase === 'racing' && !finished ? clamp(lane.v.speed, 0, 1) : 0;
+      if (Math.abs(sc - (d.cache.scale < 0 ? -1 : d.cache.scale)) > 0.004) {
+        d.cache.scale = sc;
         d.barFill.style.transform = 'scaleX(' + sc.toFixed(3) + ')';
       }
-      let tag;
-      if (offline) tag = phase === 'finished' ? '离线' : '掉线重连中';
-      else if (phase === 'lobby') tag = '已就绪';
-      else if (phase === 'countdown') tag = '准备起跑';
-      else if (phase === 'racing') tag = finished ? '冲线' : Math.round(sc * cfg.maxSpeedMps * 3.6) + ' km/h';
-      else tag = '完赛';
-      if (c.tag !== tag) { c.tag = tag; d.tag.textContent = tag; }
+      // 类名
+      let cls = '';
+      if (offline) cls += ' is-offline';
+      if (finished) cls += ' is-finished';
+      if (finished && rank === 1 && raceMode) cls += ' is-winner';
+      setLaneVisibilityClass(d, cls.trim());
+      // 文案
+      if (phase === 'lobby') {
+        setLaneTag(d, '已就位', 'live');
+        setLaneResult(d, '等待开闸', 'is-note');
+        setLaneSub(d, 'note');
+      } else if (phase === 'countdown') {
+        setLaneTag(d, offline ? '掉线' : '准备起跑', offline ? 'off' : 'closing');
+        setLaneResult(d, offline ? '掉线重连中' : '入闸待发', offline ? 'is-off' : 'is-note');
+        setLaneSub(d, 'note');
+      } else if (phase === 'racing') {
+        if (finished) {
+          setLaneTag(d, rank === 1 ? '获胜' : '冲线', rank === 1 ? 'win' : 'finish');
+          setLaneResult(d, '冲线 ' + formatTime(p.finishTimeMs == null ? 0 : p.finishTimeMs), '');
+          setLaneSub(d, 'result');
+        } else if (offline) {
+          setLaneTag(d, '掉线', 'off');
+          setLaneResult(d, '掉线重连中', 'is-off');
+          setLaneSub(d, 'off');
+        } else {
+          setLaneTag(d, closing ? '收尾冲刺' : '比赛中', closing ? 'closing' : 'live');
+          const s = fmtKmh(lane.v.speed, cfg);
+          if (d.cache.speed !== s) { d.cache.speed = s; d.speedNum.textContent = s; }
+          const t = (Number(p.tapRate) || 0).toFixed(1);
+          if (d.cache.tap !== t) { d.cache.tap = t; d.tapB.textContent = t; }
+          setLaneSub(d, 'live');
+        }
+      } else { // finished
+        if (offline) setLaneTag(d, finished ? (rank === 1 ? '获胜 · 离线' : '冲线 · 离线') : '未完赛 · 离线', 'off');
+        else if (finished) setLaneTag(d, rank === 1 ? '获胜' : '冲线', rank === 1 ? 'win' : 'finish');
+        else setLaneTag(d, '未完赛', null);
+        setLaneResult(d, resultText(p), finished ? '' : 'is-out');
+        setLaneSub(d, 'result');
+      }
     }
   }
 
-  // ===================== 大厅：二维码 / 人数 / 主持人按钮 =====================
+  // ===================== 大厅：二维码 / 人数 / 主持人 =====================
   function buildJoinDots() {
     dom.joinDots.replaceChildren();
     app.joinDots = [];
@@ -391,49 +395,39 @@
       app.joinDots.push(dot);
     }
   }
-
   function updateJoinCount() {
-    const players = app.players;
-    const count = players.length;
+    const ready = app.players.filter((p) => p.connected !== false);
+    const count = ready.length;
     setText(dom.joinCount, String(count));
     setText(dom.joinMax, String(app.config.maxPlayers));
     if (count !== app.lastJoinCount) {
       app.lastJoinCount = count;
       if (dom.joinCount.animate) {
         try {
-          dom.joinCount.animate(
-            [{ transform: 'scale(1.45)' }, { transform: 'scale(1)' }],
-            { duration: 320, easing: 'cubic-bezier(0.2, 1.3, 0.3, 1)' }
-          );
+          dom.joinCount.animate([{ transform: 'scale(1.45)' }, { transform: 'scale(1)' }], { duration: 320, easing: 'cubic-bezier(0.2, 1.3, 0.3, 1)' });
         } catch (err) { /* 忽略动画异常 */ }
       }
     }
     const colorByLane = new Map();
-    for (const p of players) colorByLane.set(p.lane, p.color);
+    for (const p of ready) colorByLane.set(p.lane, p.color);
     for (let i = 0; i < LANE_COUNT; i += 1) {
       const dot = app.joinDots[i];
       if (!dot) continue;
-      const color = colorByLane.get(i);
-      if (dot._laneColor !== (color || '')) {
-        dot._laneColor = color || '';
+      const color = colorByLane.get(i) || '';
+      if (dot._laneColor !== color) {
+        dot._laneColor = color;
         if (color) {
-          dot.style.background = color;
-          dot.style.borderColor = color;
-          dot.style.boxShadow = '0 0 10px ' + rgba(color, 0.85);
+          dot.style.background = color; dot.style.borderColor = color; dot.style.boxShadow = '0 0 8px ' + rgba(color, 0.75);
         } else {
-          dot.style.background = 'rgba(255, 255, 255, 0.03)';
-          dot.style.borderColor = 'rgba(255, 255, 255, 0.16)';
-          dot.style.boxShadow = 'none';
+          dot.style.background = ''; dot.style.borderColor = ''; dot.style.boxShadow = '';
         }
       }
     }
   }
-
   function applyConfigTexts() {
     const cfg = app.config;
-    setText(dom.cdDistance, String(cfg.raceDistanceM));
-    setText(dom.guideTag, cfg.raceDistanceM + 'M SPRINT');
-    setText(dom.guideInfo, cfg.maxPlayers + ' 条赛道 · ' + cfg.raceDistanceM + ' 米 · 限时 ' + Math.round(cfg.raceDurationMs / 1000) + ' 秒');
+    setText(dom.guideTag, cfg.raceDistanceM + 'M TURF SPRINT');
+    setText(dom.guideInfo, cfg.maxPlayers + ' 条赛道 · ' + cfg.raceDistanceM + ' 米 · 最长 ' + Math.round(cfg.raceDurationMs / 1000) + ' 秒 · 收尾 ' + Math.round(cfg.finishWindowMs / 1000) + ' 秒');
     setText(dom.joinMax, String(cfg.maxPlayers));
   }
 
@@ -455,14 +449,14 @@
       dom.netPill.classList.remove('is-slow');
     }
   }
-
   function setNetState(state) {
     app.netState = state;
     renderNet();
     dom.stage.dataset.connected = state === 'online' ? 'true' : 'false';
-    dom.netBanner.hidden = state !== 'offline';
+    dom.netBanner.hidden = state !== 'offline' || app.phase === 'lobby' && !app.everOnline;
     if (state === 'offline') {
       setText(dom.netBannerText, app.everOnline ? '与服务器的连接中断，正在自动重连…' : '无法连接服务器，正在自动重试…');
+      dom.netBanner.hidden = false;
     }
   }
 
@@ -472,13 +466,11 @@
     dom.qrBox.classList.remove('has-qr');
     setText(dom.qrFallbackText, text);
   }
-
   function setJoinStatus(kind, text) {
     dom.joinStatus.classList.remove('is-secure', 'is-warn', 'is-loading');
     dom.joinStatus.classList.add(kind === 'secure' ? 'is-secure' : kind === 'warn' ? 'is-warn' : 'is-loading');
     setText(dom.joinStatusText, text);
   }
-
   function applyJoinInfo() {
     const info = app.joinInfo;
     if (!info) return;
@@ -490,12 +482,11 @@
       dom.qrFallback.hidden = true;
       dom.qrBox.classList.add('has-qr');
     } else {
-      showQrFallback('二维码暂不可用，请手动输入上方链接加入');
+      showQrFallback('二维码暂不可用，请使用上方链接加入');
     }
     if (info.secureJoin === true) setJoinStatus('secure', 'HTTPS 已启用 · 支持体感摇一摇');
-    else setJoinStatus('warn', '当前为 HTTP 模式，体感需 HTTPS');
+    else setJoinStatus('warn', 'HTTP 模式 · 连点加速可用，体感摇一摇需 HTTPS');
   }
-
   async function loadJoinInfo(attempt) {
     const n = attempt || 0;
     try {
@@ -511,57 +502,58 @@
         showQrFallback('加入信息加载失败，正在自动重试');
         setJoinStatus('loading', '加入信息获取失败，正在重试…');
       }
-      if (n < 15) setTimeoutSafe(() => loadJoinInfo(n + 1), Math.min(6000, 1200 + n * 500));
+      if (n < 15) window.setTimeout(() => loadJoinInfo(n + 1), Math.min(6000, 1200 + n * 500));
     }
   }
 
-  // ===================== 排行榜卡片 =====================
-  function buildLbGhosts() {
-    dom.lbGhosts.replaceChildren();
-    for (let i = 0; i < LANE_COUNT; i += 1) {
-      const g = el('div', 'lb-ghost');
-      g.append(el('span', '', pad2(i + 1)), el('small', '', 'RANK'));
-      dom.lbGhosts.append(g);
-    }
-  }
-
+  // ===================== 实时榜单卡片 =====================
   function createLbCard(p) {
     const root = el('div', 'lb-card');
     root.dataset.id = p.id;
-    const inner = el('div', 'lb-card-inner');
+    root.dataset.rank = '0';
+    const inner = el('div', 'lbc-inner');
     const top = el('div', 'lbc-top');
     const rank = el('span', 'lbc-rank', '–');
-    const state = el('span', 'lbc-state', '准备');
+    const state = el('span', 'lbc-state', '待发');
     state.dataset.state = 'ready';
     top.append(rank, state);
-    const name = el('div', 'lbc-name');
-    const lane = el('div', 'lbc-lane');
-    const bottom = el('div', 'lbc-bottom');
-    const dist = el('div', 'lbc-dist');
-    const distNum = el('b', '', '0.0');
-    const distUnit = el('small', '', 'm');
-    dist.append(distNum, distUnit);
-    const bar = el('div', 'lbc-bar');
-    const barFill = el('i');
-    bar.append(barFill);
-    bottom.append(dist, bar);
-    const progress = el('div', 'lbc-progress');
-    const progressFill = el('i');
-    progress.append(progressFill);
+    const nameRow = el('div', 'lbc-name-row');
+    const dot = el('i', 'lbc-dot');
+    const name = el('span', 'lbc-name', '选手');
+    const lane = el('span', 'lbc-lane', 'L' + pad2(p.lane + 1));
+    nameRow.append(dot, name, lane);
+    const speedRow = el('div', 'lbc-speed-row');
+    const speed = el('span', 'lbc-speed');
+    const speedB = el('b', '', '0.0');
+    speed.append(speedB, el('small', '', 'km/h'));
+    const tap = el('span', 'lbc-tap', '手速');
+    const tapB = el('b', '', '0.0');
+    tap.append(tapB);
+    speedRow.append(speed, tap);
+    const meter = el('div', 'lbc-meter');
+    const meterFill = el('i');
+    meter.append(meterFill);
+    const distRow = el('div', 'lbc-dist-row');
+    const dist = el('span', 'lbc-dist');
+    const distB = el('b', '', '0.0');
+    dist.append(distB, document.createTextNode(' m'));
+    const total = el('span', 'lbc-total', '/ ' + app.config.raceDistanceM + ' m');
+    distRow.append(dist, total);
+    const foot = el('div', 'lbc-foot', '等待开闸');
+    inner.append(top, nameRow, speedRow, meter, distRow, foot);
     const wm = el('span', 'lbc-wm', pad2(p.lane + 1));
-    inner.append(top, name, lane, wm, progress, bottom);
-    root.append(inner);
-    return { root, rankEl: rank, stateEl: state, nameEl: name, laneEl: lane, distNum, barFill, progressFill, name: '', color: '', lane: -1, cache: {} };
+    root.append(inner, wm);
+    return {
+      root, rankEl: rank, stateEl: state, nameEl: name, laneEl: lane, speedB, tapB, meterFill, distB, footEl: foot,
+      name: '', color: '', lane: -1, id: p.id, cache: { slot: -1, rank: null, state: null, stateText: null, speed: null, tap: null, scale: -1, dist: null, foot: null, footCls: null, offline: null, stateKind: null },
+    };
   }
 
   function ensureLbCards() {
     const activeIds = new Set();
     for (const lane of app.lanes) if (lane.player) activeIds.add(lane.player.id);
     for (const entry of Array.from(lbCards.entries())) {
-      if (!activeIds.has(entry[0])) {
-        entry[1].root.remove();
-        lbCards.delete(entry[0]);
-      }
+      if (!activeIds.has(entry[0])) { entry[1].root.remove(); lbCards.delete(entry[0]); }
     }
     for (const lane of app.lanes) {
       const p = lane.player;
@@ -569,22 +561,20 @@
       let rec = lbCards.get(p.id);
       if (!rec) {
         rec = createLbCard(p);
-        rec.name = p.name;
-        rec.color = p.color;
-        rec.lane = p.lane;
+        rec.name = p.name; rec.color = p.color; rec.lane = p.lane;
         setColorVars(rec.root, p.color);
-        rec.root.dataset.rank = '0';
         rec.nameEl.textContent = p.name;
-        rec.laneEl.textContent = 'LANE ' + pad2(p.lane + 1);
+        rec.laneEl.textContent = 'L' + pad2(p.lane + 1);
+        rec.root.classList.toggle('is-offline', p.connected === false);
+        rec.cache.offline = p.connected === false;
         lbCards.set(p.id, rec);
         dom.lbCards.append(rec.root);
       } else if (rec.name !== p.name || rec.color !== p.color || rec.lane !== p.lane) {
-        rec.name = p.name;
-        rec.color = p.color;
-        rec.lane = p.lane;
+        rec.name = p.name; rec.color = p.color;
         setColorVars(rec.root, p.color);
         setText(rec.nameEl, p.name);
-        setText(rec.laneEl, 'LANE ' + pad2(p.lane + 1));
+        if (rec.lane !== p.lane) { rec.lane = p.lane; setText(rec.laneEl, 'L' + pad2(p.lane + 1)); const wm = rec.root.querySelector('.lbc-wm'); if (wm) setText(wm, pad2(p.lane + 1)); }
+        if (rec.root.querySelector('.lbc-total')) setText(rec.root.querySelector('.lbc-total'), '/ ' + app.config.raceDistanceM + ' m');
         rec.cache.name = null;
       }
     }
@@ -592,19 +582,11 @@
 
   function updateLeaderboard() {
     ensureLbCards();
-    const phase = app.phase;
-    const order = [];
-    for (const lane of app.lanes) if (lane.player) order.push(lane);
-    order.sort((a, b) => {
-      const ra = a.player.rank > 0 ? a.player.rank : 0;
-      const rb = b.player.rank > 0 ? b.player.rank : 0;
-      if (ra !== rb) {
-        if (ra === 0) return 1;
-        if (rb === 0) return -1;
-        return ra - rb;
-      }
-      return a.index - b.index;
-    });
+    const phase = app.phase, cfg = app.config, closing = app.closing;
+    const order = computeOrder();
+    let leaderDist = 0;
+    for (const lane of app.lanes) if (lane.player && lane.v.dist > leaderDist) leaderDist = lane.v.dist;
+    const pitch = app.lbPitch;
     order.forEach((lane, idx) => {
       const p = lane.player;
       const rec = lbCards.get(p.id);
@@ -612,179 +594,260 @@
       const c = rec.cache;
       if (c.slot !== idx) {
         c.slot = idx;
-        rec.root.style.transform = 'translateX(' + idx * 100 + '%)';
+        rec.root.style.transform = 'translateX(' + (idx * pitch).toFixed(2) + 'px)';
       }
-      const displayRank = p.rank > 0 ? p.rank : idx + 1;
-      if (c.rank !== displayRank) {
-        c.rank = displayRank;
-        rec.rankEl.textContent = String(displayRank);
-        rec.root.dataset.rank = String(displayRank);
+      const rank = p.rank > 0 ? p.rank : (phase === 'racing' ? idx + 1 : 0);
+      const rankShown = (phase === 'lobby' || phase === 'countdown') ? 0 : (p.rank > 0 ? p.rank : idx + 1);
+      if (c.rank !== rankShown) {
+        c.rank = rankShown;
+        rec.rankEl.textContent = rankShown > 0 ? String(rankShown) : '–';
+        rec.root.dataset.rank = rankShown > 0 ? String(rankShown) : '0';
       }
-      const dist = clamp(lane.v.dist, 0, app.config.raceDistanceM);
-      const distStr = dist.toFixed(1);
-      if (c.dist !== distStr) { c.dist = distStr; rec.distNum.textContent = distStr; }
-      const sc = phase === 'racing' ? clamp(lane.v.speed, 0, 1) : 0;
-      if (Math.abs(sc - (c.scale || 0)) > 0.004) {
-        c.scale = sc;
-        rec.barFill.style.transform = 'scaleX(' + sc.toFixed(3) + ')';
-      }
-      const pr = clamp(lane.v.dist / (app.config.raceDistanceM || 80), 0, 1);
-      if (Math.abs(pr - (c.progress || 0)) > 0.002) {
-        c.progress = pr;
-        rec.progressFill.style.transform = 'scaleX(' + pr.toFixed(4) + ')';
-      }
-      let st;
-      let stText;
-      if (phase === 'countdown') { st = 'ready'; stText = '准备'; }
+      const offline = p.connected === false;
+      if (c.offline !== offline) { c.offline = offline; rec.root.classList.toggle('is-offline', offline); }
+      const finished = p.finished === true;
+      // 状态章
+      let st, stText;
+      if (phase === 'countdown') { st = 'ready'; stText = '待发'; }
       else if (phase === 'racing') {
-        if (!p.connected) { st = 'offline'; stText = '掉线'; }
-        else if (p.finished) { st = 'finished'; stText = '冲线'; }
-        else if (p.button && p.shake > 0.3) { st = 'sprint'; stText = '冲刺'; }
-        else if (lane.v.speed > 0.5) { st = 'sprint'; stText = '加速'; }
-        else { st = 'run'; stText = '奔跑'; }
-      } else { st = 'finished'; stText = '完赛'; }
-      if (c.state !== st) {
-        c.state = st;
-        rec.stateEl.dataset.state = st;
-        rec.stateEl.textContent = stText;
-        c.stateText = stText;
-      } else if (c.stateText !== stText) {
-        c.stateText = stText;
-        rec.stateEl.textContent = stText;
+        if (offline) { st = 'offline'; stText = '掉线'; }
+        else if (finished) { st = rank === 1 ? 'win' : 'finished'; stText = rank === 1 ? '获胜' : '冲线'; }
+        else if (closing) { st = 'closing'; stText = '收尾冲刺'; }
+        else if (lane.v.speed > 0.5) { st = 'sprint'; stText = '冲刺'; }
+        else if (lane.v.speed > 0.05) { st = 'run'; stText = '奔跑'; }
+        else { st = 'ready'; stText = '蓄力'; }
+      } else {
+        if (finished) { st = rank === 1 ? 'win' : 'finished'; stText = rank === 1 ? '获胜' : '冲线'; }
+        else { st = 'dnf'; stText = '未完赛'; }
       }
+      if (c.state !== st) { c.state = st; rec.stateEl.dataset.state = st; }
+      if (c.stateText !== stText) { c.stateText = stText; rec.stateEl.textContent = stText; }
+      // 速度 / 手速
+      const kmh = (phase === 'racing' && !finished) ? fmtKmh(lane.v.speed, cfg) : '0.0';
+      if (c.speed !== kmh) { c.speed = kmh; rec.speedB.textContent = kmh; }
+      const tapStr = (phase === 'racing' && !finished && !offline) ? (Number(p.tapRate) || 0).toFixed(1) : '0.0';
+      if (c.tap !== tapStr) { c.tap = tapStr; rec.tapB.textContent = tapStr; }
+      const sc = (phase === 'racing' && !finished) ? clamp(lane.v.speed, 0, 1) : 0;
+      if (c.scale < 0 || Math.abs(sc - c.scale) > 0.004) { c.scale = sc; rec.meterFill.style.transform = 'scaleX(' + sc.toFixed(3) + ')'; }
+      const distStr = clamp(lane.v.dist, 0, cfg.raceDistanceM).toFixed(1);
+      if (c.dist !== distStr) { c.dist = distStr; rec.distB.textContent = distStr; }
+      // 差距 / 结果
+      let foot, footCls = '';
+      if (phase === 'countdown') { foot = finished ? resultText(p) : (offline ? '掉线重连中' : '闸门即将开启'); }
+      else if (phase === 'racing') {
+        if (finished) { foot = '冲线 ' + formatTime(p.finishTimeMs == null ? 0 : p.finishTimeMs); footCls = 'is-fin'; }
+        else if (offline) { foot = '掉线重连中'; footCls = 'is-out'; }
+        else if (closing) { foot = '距终点 ' + Math.max(0, cfg.raceDistanceM - lane.v.dist).toFixed(1) + ' m'; footCls = 'is-closing'; }
+        else {
+          const secondDist = order[1] && order[1].player ? order[1].v.dist : leaderDist;
+          const lead = Math.max(0, leaderDist - secondDist);
+          if (rank === 1 || leaderDist - lane.v.dist < 0.05) { foot = leaderDist > 0.05 ? (lead > 0.05 ? '领先 ' + lead.toFixed(1) + ' m' : '领先 · 并驾齐驱') : '起跑 · 抢占先机'; footCls = 'is-lead'; }
+          else { const gap = Math.max(0, leaderDist - lane.v.dist); foot = '落后 ' + gap.toFixed(1) + ' m'; }
+        }
+      } else {
+        if (finished) { foot = '冲线 ' + formatTime(p.finishTimeMs == null ? 0 : p.finishTimeMs); footCls = 'is-fin'; }
+        else { foot = '未完赛 · ' + p.distance.toFixed(1) + ' m'; footCls = 'is-out'; }
+      }
+      if (c.foot !== foot) { c.foot = foot; rec.footEl.textContent = foot; }
+      if (c.footCls !== footCls) { c.footCls = footCls; rec.footEl.className = 'lbc-foot' + (footCls ? ' ' + footCls : ''); }
     });
   }
 
-  // ===================== 提示 Toast =====================
+  // ===================== Toast =====================
   function pushToast(o) {
     const color = o.color || '#FFE45C';
     const node = el('div', 'toast');
     node.style.setProperty('--tc', color);
-    const chip = el('i', 'toast-chip');
-    chip.style.background = color;
-    chip.style.boxShadow = '0 0 12px ' + color;
-    node.append(chip);
+    node.append(el('i', 'toast-chip'));
     if (o.mark) { const mark = el('span', 'toast-mark', o.mark); mark.style.color = color; node.append(mark); }
     if (o.title) node.append(el('span', 'toast-title', o.title));
     if (o.name) { const nm = el('span', 'toast-name', o.name); nm.style.color = color; node.append(nm); }
     if (o.sub) node.append(el('span', 'toast-sub', o.sub));
+    if (o.group) {
+      node.dataset.group = o.group;
+      for (const old of Array.from(dom.toasts.children)) if (old.dataset.group === o.group) old.remove();
+    }
     dom.toasts.append(node);
     while (dom.toasts.children.length > 3) dom.toasts.firstElementChild.remove();
     const ttl = o.ttl || 2800;
-    setTimeoutSafe(() => {
+    window.setTimeout(() => {
       node.classList.add('is-out');
-      setTimeoutSafe(() => { if (node.parentNode) node.remove(); }, 320);
+      window.setTimeout(() => { if (node.parentNode) node.remove(); }, 320);
     }, ttl);
   }
-
   function clearToasts() { dom.toasts.replaceChildren(); }
+
+  // ===================== 冲线反馈 =====================
+  function clearFinishFx() {
+    clearTimeout(app.finishStampTimer);
+    dom.finishStamp.classList.remove('is-on');
+    dom.finishFeed.replaceChildren();
+  }
+  function showFinishStamp(p, rank, timeMs) {
+    setText(dom.finishStampRank, rank > 0 ? '#' + rank : '冲线');
+    setText(dom.finishStampName, p.name);
+    setText(dom.finishStampTime, formatTime(timeMs));
+    dom.finishStamp.classList.remove('is-on');
+    void dom.finishStamp.offsetWidth;
+    dom.finishStamp.classList.add('is-on');
+    clearTimeout(app.finishStampTimer);
+    app.finishStampTimer = window.setTimeout(() => dom.finishStamp.classList.remove('is-on'), 1900);
+  }
+  function addFinishFeed(p, rank, timeMs) {
+    const item = el('div', 'feed-item');
+    item.append(el('span', 'fi-rank', rank > 0 ? '#' + rank : '冲线'));
+    item.append(el('span', 'fi-name', p.name));
+    item.append(el('span', 'fi-tag', '冲线'));
+    item.append(el('span', 'fi-time', formatTime(timeMs)));
+    const color = HEX_RE.test(p.color) ? p.color : '#FFD86B';
+    item.style.borderColor = rgba(color, 0.55);
+    dom.finishFeed.append(item);
+    while (dom.finishFeed.children.length > 3) dom.finishFeed.firstElementChild.remove();
+    const ev = new CustomEvent('feed-added');
+    item.dispatchEvent(ev);
+    window.setTimeout(() => {
+      item.classList.add('is-out');
+      window.setTimeout(() => { if (item.parentNode) item.remove(); }, 320);
+    }, 8000);
+  }
+  function handleFinish(lane, p) {
+    if (!p || p._fxDone) return;
+    p._fxDone = true;
+    if (app.phase !== 'racing') return;
+    const rank = p.rank || 0;
+    const timeMs = p.finishTimeMs != null ? p.finishTimeMs : app.elapsedMs;
+    lane.v.dist = clamp(p.distance, 0, app.config.raceDistanceM);
+    lane.v.speed = 0;
+    if (track) track.triggerFinish(lane.index, p.color, rank);
+    const d = lane.dom;
+    if (d) {
+      d.root.classList.remove('just-finished');
+      void d.root.offsetWidth;
+      d.root.classList.add('just-finished');
+      window.setTimeout(() => d.root.classList.remove('just-finished'), 900);
+    }
+    showFinishStamp(p, rank, timeMs);
+    addFinishFeed(p, rank, timeMs);
+    sfx('finish');
+    updateLaneLive();
+    updateLeaderboard();
+  }
 
   // ===================== 结果页 =====================
   function getResultList() {
-    return app.players.slice().sort((a, b) => (a.rank || 99) - (b.rank || 99) || b.distance - a.distance || a.lane - b.lane);
+    return app.players.slice().sort((a, b) => {
+      const ra = a.rank > 0 ? a.rank : 999, rb = b.rank > 0 ? b.rank : 999;
+      if (ra !== rb) return ra - rb;
+      if (a.finished !== b.finished) return a.finished ? -1 : 1;
+      if (Math.abs(b.distance - a.distance) > 0.001) return b.distance - a.distance;
+      return a.lane - b.lane;
+    });
   }
-
   function buildPodiumCol(col, rank, p) {
     col.replaceChildren();
     col.classList.toggle('is-ghost', !p);
+    col.dataset.rank = String(rank);
+    col.append(el('span', 'po-watermark', '0' + rank));
+    const labels = rank === 1 ? { en: 'CHAMPION', cn: '冠军' } : rank === 2 ? { en: 'RUNNER-UP', cn: '亚军' } : { en: 'THIRD PLACE', cn: '季军' };
     if (!p) {
-      setColorVars(col, '#7A86A8');
       const av = el('div', 'po-avatar');
       av.append(el('span', 'po-ghost-mark', '?'));
       const name = el('div', 'po-name', '虚位以待');
       const meta = el('div', 'po-meta');
-      meta.append(el('span', '', '等待下一位选手'));
+      meta.append(el('span', '', '等待下一位骑手'));
       const block = el('div', 'po-block');
-      block.append(el('span', 'po-medal', String(rank)), el('span', 'po-label', rank === 1 ? 'CHAMPION' : rank === 2 ? 'RUNNER-UP' : 'THIRD PLACE'), el('span', 'po-label-cn', '虚位以待'));
+      block.append(el('span', 'po-medal', String(rank)));
+      const txt = el('div', 'po-block-txt');
+      txt.append(el('span', 'po-label', labels.en), el('span', 'po-label-cn', '虚位以待'));
+      block.append(txt);
       col.append(av, name, meta, block);
       return;
     }
-    setColorVars(col, p.color);
     const av = el('div', 'po-avatar');
     const canvas = el('canvas');
+    const aw = rank === 1 ? 388 : 310, ah = rank === 1 ? 392 : 300;
+    canvas.width = aw; canvas.height = ah;
+    canvas.style.width = aw + 'px'; canvas.style.height = ah + 'px';
     av.append(canvas);
-    if (rank === 1 && dom.tplCrown) {
-      const crown = dom.tplCrown.content.firstElementChild.cloneNode(true);
-      av.append(crown);
+    if (rank === 1 && dom.tplCrown && dom.tplCrown.content && dom.tplCrown.content.firstElementChild) {
+      av.append(dom.tplCrown.content.firstElementChild.cloneNode(true));
     }
     const name = el('div', 'po-name', p.name);
     const meta = el('div', 'po-meta');
-    meta.append(el('span', 'po-lane', 'LANE ' + pad2(p.lane + 1)), el('span', '', p.distance.toFixed(1) + ' m'));
-    if (!p.connected) meta.append(el('span', '', '· 离线'));
+    meta.append(el('span', 'po-lane', 'LANE ' + pad2(p.lane + 1)), el('i', 'po-meta-dot'));
+    const res = el('span', 'po-result' + (p.finished ? '' : ' is-out'), resultText(p));
+    meta.append(res);
+    if (p.connected === false) { meta.append(el('i', 'po-meta-dot'), el('span', '', '离线')); }
     const block = el('div', 'po-block');
-    const labels = rank === 1
-      ? { en: 'CHAMPION', cn: '冠军' }
-      : rank === 2 ? { en: 'RUNNER-UP', cn: '亚军' } : { en: 'THIRD PLACE', cn: '季军' };
-    block.append(el('span', 'po-medal', String(rank)), el('span', 'po-label', labels.en), el('span', 'po-label-cn', labels.cn));
+    block.append(el('span', 'po-medal', String(rank)));
+    const txt = el('div', 'po-block-txt');
+    txt.append(el('span', 'po-label', labels.en), el('span', 'po-label-cn', labels.cn));
+    block.append(txt);
     col.append(av, name, meta, block);
-    app.results.avatars.push({ canvas, size: rank === 1 ? 256 : 216, color: p.color, lane: p.lane, seed: p.lane * 0.9 });
+    app.results.avatars.push({ canvas, w: aw, h: ah, color: p.color, lane: p.lane, rank });
   }
-
   function buildResults(list) {
     app.results.avatars = [];
     buildPodiumCol(dom.podium2, 2, list[1] || null);
     buildPodiumCol(dom.podium1, 1, list[0] || null);
     buildPodiumCol(dom.podium3, 3, list[2] || null);
     dom.boardList.replaceChildren();
+    const cfg = app.config;
     list.forEach((p, idx) => {
-      const rank = p.rank || idx + 1;
+      const rank = p.rank > 0 ? p.rank : idx + 1;
       const li = el('li', 'board-row');
       li.dataset.rank = String(rank);
       li.style.setProperty('--rc', p.color);
-      const reached = p.distance >= app.config.raceDistanceM - 0.05;
-      const tag = el('span', 'br-tag', p.connected ? (reached ? '冲线' : '未完赛') : '离线');
-      tag.classList.add(p.connected && reached ? 'is-fin' : 'is-out');
-      li.append(
-        el('span', 'br-rank', String(rank)),
-        el('i', 'br-color'),
-        el('span', 'br-name', p.name),
-        el('span', 'br-lane', 'L' + pad2(p.lane + 1)),
-        tag,
-        el('span', 'br-dist', p.distance.toFixed(1) + ' m')
-      );
+      li.append(el('span', 'br-rank', String(rank)));
+      const col = el('i', 'br-color');
+      li.append(col);
+      li.append(el('span', 'br-name', p.name));
+      li.append(el('span', 'br-lane', 'L' + pad2(p.lane + 1)));
+      li.append(el('span', 'br-result' + (p.finished ? '' : ' is-out'), resultText(p)));
+      const tagText = p.connected === false ? (p.finished ? '离线' : '未完赛 · 离线') : (p.finished ? '冲线' : '未完赛');
+      li.append(el('span', 'br-tag ' + (p.finished ? 'is-fin' : 'is-out') + (p.connected === false ? ' is-off' : ''), tagText));
       dom.boardList.append(li);
     });
     for (let r = list.length + 1; r <= LANE_COUNT; r += 1) {
       const li = el('li', 'board-row is-ghost');
-      li.append(
-        el('span', 'br-rank', String(r)),
-        el('i', 'br-color'),
-        el('span', 'br-name', '虚位以待'),
-        el('span', 'br-lane', '—'),
-        el('span', 'br-tag', '—'),
-        el('span', 'br-dist', '—')
-      );
+      li.dataset.rank = String(r);
+      li.append(el('span', 'br-rank', String(r)));
+      li.append(el('i', 'br-color'));
+      li.append(el('span', 'br-name', '虚位以待'));
+      li.append(el('span', 'br-lane', '—'));
+      li.append(el('span', 'br-result', '—'));
+      li.append(el('span', 'br-tag', '—'));
       dom.boardList.append(li);
     }
-    setText(dom.boardCount, '共 ' + list.length + ' 人');
+    setText(dom.boardCount, '共 ' + list.length + ' 人 · ' + cfg.raceDistanceM + 'M');
   }
-
   function ensureResults() {
     const list = getResultList();
-    const sig = list.map((p) => [p.id, p.name, p.rank, p.distance.toFixed(2), p.connected ? 1 : 0].join(':')).join('|');
-    app.results.timerEndsAt = app.timer.endsAt || (performance.now() + app.config.resultMs);
-    app.results.totalMs = app.timer.totalMs || app.config.resultMs;
+    const sig = list.map((p) => [p.id, p.name, p.color, p.lane, p.rank, p.finished ? 1 : 0, p.finishTimeMs == null ? '-' : p.finishTimeMs, p.distance.toFixed(2), p.connected ? 1 : 0].join(':')).join('|');
     if (!app.results.open) {
       app.results.open = true;
       app.results.signature = sig;
       app.results.lastSec = -1;
+      app.results.avatars = [];
       buildResults(list);
       dom.resultsResetBtn.classList.remove('is-busy');
       dom.results.classList.add('is-open');
       dom.results.setAttribute('aria-hidden', 'false');
-      setText(dom.resultsEyebrow, 'ROUND ' + pad2(Math.max(1, app.round)) + ' · FINAL RESULTS · 本轮结果');
+      setText(dom.resultsEyebrow, 'ROUND ' + pad2(Math.max(1, app.round)) + ' · OFFICIAL RESULTS · 官方成绩');
       setText(dom.resultsChip, '第 ' + app.round + ' 轮 · ' + list.length + ' 名选手');
-      setText(dom.resultsDist, 'SHAKE RUSH · ' + app.config.raceDistanceM + 'M SPRINT');
+      setText(dom.resultsDist, 'SHAKE RUSH · ' + app.config.raceDistanceM + 'M TURF SPRINT');
       setText(dom.autoNextRound, 'ROUND ' + pad2(app.round + 1));
+      measureLb();
     } else if (sig !== app.results.signature) {
       app.results.signature = sig;
       dom.results.classList.add('no-anim');
       buildResults(list);
+      setText(dom.resultsChip, '第 ' + app.round + ' 轮 · ' + list.length + ' 名选手');
       requestAnimationFrame(() => dom.results.classList.remove('no-anim'));
     }
   }
-
   function closeResults() {
+    if (!app.results.open && !dom.results.classList.contains('is-open')) { app.results.avatars = []; return; }
     app.results.open = false;
     app.results.avatars = [];
     app.results.signature = '';
@@ -792,92 +855,171 @@
     dom.results.setAttribute('aria-hidden', 'true');
     dom.resultsResetBtn.classList.remove('is-busy');
   }
-
   function launchConfetti() {
     if (!confetti) return;
     const cols = app.config.laneColors.slice();
-    confetti.burst(60, 1040, 90, -1.1, 0.42, 1600, cols);
-    confetti.burst(1860, 1040, 90, -2.04, 0.42, 1600, cols);
+    cols.push('#FFD86B', '#FFFFFF');
+    confetti.burst(150, 1070, 80, -Math.PI / 2 + 0.42, 980, 2200, cols);
+    confetti.burst(1770, 1070, 80, -Math.PI / 2 - 0.42, 980, 2200, cols);
+    confetti.burst(960, 1070, 60, -Math.PI / 2, 780, 1900, cols);
   }
 
-  // ===================== 阶段与状态应用 =====================
+  // ===================== 阶段 / 计时 =====================
+  function setTimerRemaining(phase, rem) {
+    const cfg = app.config;
+    const totalMs = phase === 'countdown' ? cfg.countdownMs : phase === 'racing' ? cfg.raceDurationMs : phase === 'finished' ? cfg.resultMs : 1;
+    const r = Math.max(0, Number(rem) || 0);
+    app.timer = { endsAt: performance.now() + r, totalMs, remMs: r };
+  }
+  function fallbackRemaining(phase) {
+    const cfg = app.config;
+    if (phase === 'countdown') return cfg.countdownMs;
+    if (phase === 'racing') return cfg.raceDurationMs;
+    if (phase === 'finished') return cfg.resultMs;
+    return 0;
+  }
+  function firstFinishedPlayer() {
+    let best = null;
+    for (const p of app.players) {
+      if (!p.finished) continue;
+      if (!best || (p.finishTimeMs != null && best.finishTimeMs != null && p.finishTimeMs < best.finishTimeMs) || (best.finishTimeMs == null && p.finishTimeMs != null) || (p.finishTimeMs === best.finishTimeMs && (p.rank || 99) < (best.rank || 99))) best = p;
+    }
+    return best;
+  }
+  function setClosing(on, silent) {
+    on = !!on && app.phase === 'racing';
+    if (app.closing === on) {
+      if (on) updateClosingFirstText();
+      return;
+    }
+    app.closing = on;
+    dom.closingBanner.hidden = !on;
+    dom.stage.dataset.closing = on ? 'true' : 'false';
+    if (on) {
+      updateClosingFirstText();
+      app.lastClosingSec = -1;
+      if (!silent) sfx('closing');
+    }
+  }
+  function updateClosingFirstText() {
+    const fin = firstFinishedPlayer();
+    if (fin) setText(dom.closingFirst, '首名：' + fin.name + ' · 冲线 ' + formatTime(fin.finishTimeMs == null ? 0 : fin.finishTimeMs) + ' · 未完赛选手继续冲刺，窗口结束后按距离排名');
+    else setText(dom.closingFirst, '未完赛选手继续冲刺，窗口结束后按距离排名');
+  }
+
   function reconcilePlayers(players, opts) {
     const byLane = new Map();
     for (const p of players) byLane.set(p.lane, p);
+    const newIds = [];
     for (let i = 0; i < LANE_COUNT; i += 1) {
       const lane = app.lanes[i];
       const raw = byLane.get(i) || null;
       if (!raw) {
-        if (lane.player) {
-          lane.player = null;
-          lane.v.dist = 0;
-          lane.v.speed = 0;
-          lane.v.shake = 0;
-        }
-        lane.color = app.config.laneColors[i];
+        if (lane.player) { lane.player = null; lane.v.dist = 0; lane.v.speed = 0; lane.color = app.config.laneColors[i]; lane._finishFxSent = false; }
         continue;
       }
       const prev = lane.player;
       const isNew = !prev || prev.id !== raw.id;
+      if (isNew) {
+        raw._fxDone = raw.finished === true;
+        if (prev) lane._finishFxSent = false;
+        newIds.push(raw.id);
+        lane.color = raw.color;
+        if (opts.snap && (opts.phase === 'racing' || opts.phase === 'finished')) {
+          lane.v.dist = clamp(raw.distance, 0, app.config.raceDistanceM);
+          lane.v.speed = opts.phase === 'racing' && !raw.finished ? clamp(raw.speed, 0, 1.2) : 0;
+        } else {
+          lane.v.dist = 0; lane.v.speed = 0;
+        }
+      } else {
+        raw._fxDone = raw.finished === true;
+        if (opts.phase === 'racing' && !opts.snap && raw.finished && !prev.finished) raw._fxDone = false;
+        lane.color = raw.color;
+        if (opts.snap) {
+          lane.v.dist = opts.phase === 'racing' || opts.phase === 'finished' ? clamp(raw.distance, 0, app.config.raceDistanceM) : 0;
+          lane.v.speed = opts.phase === 'racing' && !raw.finished ? clamp(raw.speed, 0, 1.2) : 0;
+        }
+      }
       lane.player = raw;
-      lane.color = raw.color;
-      if (opts.snap) {
-        lane.v.dist = raw.distance;
-        lane.v.speed = raw.speed;
-        lane.v.shake = raw.shake;
-      } else if (isNew) {
-        lane.v.dist = raw.distance;
-        lane.v.speed = raw.speed;
-        lane.v.shake = raw.shake;
-      }
-      if (app.phase === 'lobby' || app.phase === 'countdown') {
-        lane.v.dist = 0;
-        lane.v.speed = 0;
-        lane.v.shake = 0;
-      }
-      if (app.phase === 'finished' && opts.snap) {
-        lane.v.dist = raw.distance;
-        lane.v.speed = 0;
-      }
+      if (opts.phase === 'lobby' || opts.phase === 'countdown') { lane.v.dist = 0; lane.v.speed = 0; }
     }
+    return newIds;
+  }
+
+  function enterPhase(prev, next, opts) {
+    const instant = opts.instant === true;
+    clearTimeout(app.goTimer);
+    dom.goFlash.classList.remove('is-on');
+    app.startPending = false; app.resetPending = false;
+    clearTimeout(app.startPendingTimer); clearTimeout(app.resetPendingTimer);
+    setResetButtonsBusy(false);
+    appsClosingReset();
+    if (next !== 'finished') closeResults();
+    if (next === 'lobby' || next === 'countdown') {
+      dom.countdownOverlay.hidden = next !== 'countdown';
+      clearFinishFx();
+      clearToasts();
+      if (confetti) confetti.clear();
+      if (audio) audio.setHoof(0);
+      app.elapsedMs = 0; app.elapsedStamp = performance.now();
+      app.lastCdDigit = 0; app.cdLightsOn = -1; app.lastClosingSec = -1; app.urgent = false;
+      for (const lane of app.lanes) { lane.v.dist = 0; lane.v.speed = 0; }
+      if (next === 'countdown') {
+        setText(dom.cdDigit, '3');
+        if (dom.cdRing) dom.cdRing.style.strokeDashoffset = '0';
+        updateCdLights(3);
+      }
+    } else if (next === 'racing') {
+      dom.countdownOverlay.hidden = true;
+      dom.goFlash.classList.remove('is-on');
+      void dom.goFlash.offsetWidth;
+      if (!instant) {
+        dom.goFlash.classList.add('is-on');
+        app.goTimer = window.setTimeout(() => dom.goFlash.classList.remove('is-on'), 1200);
+      }
+      if (!instant && !opts.silent) sfx('go');
+    } else if (next === 'finished') {
+      dom.countdownOverlay.hidden = true;
+      dom.goFlash.classList.remove('is-on');
+      clearFinishFx();
+      if (audio) audio.setHoof(0);
+      app.urgent = false;
+      if (!instant && !opts.silent) { sfx('fanfare'); launchConfetti(); }
+    }
+    app.clockMode = '';
+    if (track) track.setPhase(prev, next, { instant });
+    dom.stage.dataset.phase = next;
+    if (next !== 'lobby') measureLb();
+  }
+  function appsClosingReset() {
+    app.closing = false;
+    dom.closingBanner.hidden = true;
+    dom.stage.dataset.closing = 'false';
   }
 
   function refreshHeader() {
     const phase = app.phase;
     dom.stage.dataset.phase = phase;
-    const steps = dom.phaseRail.querySelectorAll('.pr-step');
-    const cur = PHASE_ORDER[phase];
-    steps.forEach((step) => {
-      const idx = PHASE_ORDER[step.dataset.step];
-      step.classList.toggle('is-active', idx === cur);
-      step.classList.toggle('is-done', idx < cur);
-    });
-    const showRail = phase === 'lobby' || phase === 'finished';
-    dom.phaseRail.hidden = !showRail;
-    dom.raceClock.hidden = showRail;
-    setText(dom.rcRound, 'ROUND ' + pad2(Math.max(1, app.round)));
-    setText(dom.rcLabel, phase === 'countdown' ? '倒计时' : '剩余时间');
-    setText(dom.lbSub, 'ROUND ' + pad2(Math.max(1, app.round)) + ' · ' + app.config.raceDistanceM + 'M SPRINT');
-    setText(dom.lbLiveText, phase === 'countdown' ? 'READY' : 'LIVE');
+    const roundShown = phase === 'lobby' ? app.round + 1 : Math.max(1, app.round);
+    setText(dom.rcRound, 'ROUND ' + pad2(Math.max(1, roundShown)));
+    setText(dom.arenaRound, 'ROUND ' + pad2(Math.max(1, roundShown)));
+    setText(dom.heroRound, String(Math.max(1, roundShown)));
+    setText(dom.lbSub, 'ROUND ' + pad2(Math.max(1, roundShown)) + ' · ' + app.config.raceDistanceM + 'M TURF SPRINT');
+    const tickerRound = 'ROUND ' + pad2(Math.max(1, roundShown));
+    setText(dom.tickerRound, tickerRound);
+    setText(dom.tickerRound2, tickerRound);
   }
 
   function updateHostTexts() {
     const phase = app.phase;
-    const cfg = app.config;
     const ready = app.players.filter((p) => p.connected !== false).length;
     const canStart = phase === 'lobby' && ready > 0 && !app.startPending;
     const wantDisabled = !canStart;
     if (dom.startBtn.disabled !== wantDisabled) dom.startBtn.disabled = wantDisabled;
     dom.startBtn.classList.toggle('is-busy', app.startPending);
-    setText(dom.startBtnLabel, '开始比赛');
-    setText(dom.startBtnSub, ready > 0 ? ready + ' 名选手已就绪 · 点击或按 Enter 开赛' : '等待选手扫码加入');
+    setText(dom.startBtnLabel, app.startPending ? '正在开闸…' : '开闸起跑');
+    setText(dom.startBtnSub, ready > 0 ? ready + ' 位骑手已就位 · 点击或按 Enter 开闸' : '等待选手扫码入闸');
     setText(dom.hostRound, '下一轮 · 第 ' + pad2(app.round + 1) + ' 轮');
-    setText(dom.lbSub, 'ROUND ' + pad2(Math.max(1, app.round)) + ' · ' + cfg.raceDistanceM + 'M SPRINT');
-    setText(dom.lbLiveText, phase === 'countdown' ? 'READY' : 'LIVE');
-    const tickerRound = 'ROUND ' + pad2(Math.max(1, app.round + (phase === 'lobby' ? 1 : 0)));
-    setText(dom.tickerRound, tickerRound);
-    setText(dom.tickerRound2, tickerRound);
-    dom.resetBtnLobby.disabled = true;
   }
 
   function refreshAllUI(options) {
@@ -890,60 +1032,12 @@
     updateLaneLive();
     ensureLbCards();
     updateLeaderboard();
+    updateMiniDotsNow();
     if (app.phase === 'finished') ensureResults();
     if (app.phase === 'lobby' && opts.joined && app.sfxAllowed) sfx('join');
-  }
-
-  function onEnterPhase(prev, next, info) {
-    clearTimeout(app.goFlashTimer);
-    dom.goFlash.classList.remove('is-on');
-    dom.raceClock.classList.remove('is-urgent');
-    app.urgent = false;
-    if (next !== 'finished') closeResults();
-    if (next === 'lobby') {
-      if (confetti) confetti.clear();
-      dom.countdownOverlay.hidden = true;
-      clearToasts();
-      app.startPending = false;
-      app.resetPending = false;
-      clearTimeout(app.startPendingTimer);
-      clearTimeout(app.resetPendingTimer);
-      setResetButtonsBusy(false);
-      for (const lane of app.lanes) { lane.v.dist = 0; lane.v.speed = 0; lane.v.shake = 0; }
-      if (track) track.resetEffects();
-    } else if (next === 'countdown') {
-      if (confetti) confetti.clear();
-      clearToasts();
-      app.startPending = false;
-      app.resetPending = false;
-      clearTimeout(app.startPendingTimer);
-      clearTimeout(app.resetPendingTimer);
-      setResetButtonsBusy(false);
-      app.cd.digit = 0;
-      for (const lane of app.lanes) { lane.v.dist = 0; lane.v.speed = 0; lane.v.shake = 0; }
-      dom.countdownOverlay.hidden = false;
-      setText(dom.cdDigit, '3');
-      if (dom.cdRing) dom.cdRing.style.strokeDashoffset = '0';
-    } else if (next === 'racing') {
-      dom.countdownOverlay.hidden = true;
-      app.startPending = false;
-      app.resetPending = false;
-      setResetButtonsBusy(false);
-      dom.goFlash.classList.remove('is-on');
-      void dom.goFlash.offsetWidth;
-      dom.goFlash.classList.add('is-on');
-      app.goFlashTimer = setTimeoutSafe(() => dom.goFlash.classList.remove('is-on'), 1000);
-      if (!info.silent) sfx('go');
-    } else if (next === 'finished') {
-      dom.countdownOverlay.hidden = true;
-      clearToasts();
-      app.resetPending = false;
-      clearTimeout(app.resetPendingTimer);
-      setResetButtonsBusy(false);
-      if (!info.silent) {
-        sfx('fanfare');
-        launchConfetti();
-      }
+    if (opts.joined && app.players.length) {
+      const last = app.players[app.players.length - 1];
+      pushToast({ title: '选手入闸', name: last.name, sub: '第 ' + pad2(last.lane + 1) + ' 赛道', color: last.color, ttl: 2600, group: 'join' });
     }
   }
 
@@ -951,33 +1045,53 @@
     if (!rawState || typeof rawState !== 'object') return;
     const phase = PHASES.indexOf(rawState.phase) !== -1 ? rawState.phase : 'lobby';
     const prevPhase = app.phase;
-    const prevIds = new Set();
-    for (const lane of app.lanes) if (lane.player) prevIds.add(lane.player.id);
-    const round = Number.isFinite(Number(rawState.round)) ? Number(rawState.round) | 0 : app.round;
+    const wasOpen = app.hasAppliedState;
+    const serverTime = Number.isFinite(Number(opts.serverTime)) ? Number(opts.serverTime) : Date.now();
+    const round = Number.isFinite(Number(rawState.round)) ? Math.max(0, Number(rawState.round) | 0) : app.round;
     const players = normalizePlayers(rawState.players);
+    const prevIds = new Set();
+    for (const p of app.players) prevIds.add(p.id);
     const firstEver = !app.hasAppliedState;
     const silent = opts.silent === true || firstEver;
-    app.sfxAllowed = !silent;
+    const phaseEndsAt = Number(rawState.phaseEndsAt);
+    const rem = phase === 'lobby' ? 0 : (Number.isFinite(phaseEndsAt) ? Math.max(0, phaseEndsAt - serverTime) : fallbackRemaining(phase));
+    const closing = phase === 'racing' && rawState.closing === true;
     app.phase = phase;
     app.round = round;
     app.players = players;
-    app.lastStateTime = opts.serverTime;
-    app.lastTickTime = opts.serverTime;
-    if (phase === 'lobby') {
-      app.timer = { endsAt: 0, totalMs: 1 };
-    } else {
-      const endsAt = Number(rawState.phaseEndsAt);
-      const fallback = phase === 'countdown' ? app.config.countdownMs : phase === 'racing' ? app.config.raceDurationMs : app.config.resultMs;
-      const rem = Number.isFinite(endsAt) ? Math.max(0, endsAt - opts.serverTime) : fallback;
-      const totalMs = phase === 'countdown' ? app.config.countdownMs : phase === 'racing' ? app.config.raceDurationMs : app.config.resultMs;
-      app.timer = { endsAt: performance.now() + rem, totalMs };
+    app.lastStateTime = Math.max(app.lastStateTime, serverTime);
+    if (prevPhase !== phase || opts.snap) {
+      app.lastTickTime = serverTime;
+      if (phase === 'countdown' || phase === 'racing') app.elapsedStamp = performance.now();
     }
-    reconcilePlayers(players, { snap: opts.snap === true });
-    const phaseChanged = prevPhase !== phase;
-    if (phaseChanged) onEnterPhase(prevPhase, phase, { silent, prevIds });
-    const newIds = players.filter((p) => !prevIds.has(p.id));
-    refreshAllUI({ joined: newIds.length > 0 && app.hasAppliedState && !silent });
+    setTimerRemaining(phase, rem);
+    if (phase === 'racing') {
+      const el = Number(rawState.elapsedMs);
+      app.elapsedMs = Number.isFinite(el) ? clamp(el, 0, app.config.raceDurationMs) : 0;
+      app.elapsedStamp = performance.now();
+    } else {
+      app.elapsedMs = 0; app.elapsedStamp = performance.now();
+    }
+    const newIds = reconcilePlayers(players, { snap: opts.snap === true || firstEver, phase });
+    if (prevPhase !== phase || firstEver) {
+      enterPhase(prevPhase, phase, { instant: opts.snap === true || firstEver, silent });
+    }
+    app.sfxAllowed = !silent;
+    if (phase === 'racing') {
+      setClosing(closing, silent);
+      for (const lane of app.lanes) {
+        const p = lane.player;
+        if (p && p.finished && !p._fxDone) handleFinish(lane, p);
+      }
+    } else if (app.closing) {
+      appsClosingReset();
+    }
+    if (phase === 'finished') ensureResults();
+    else if (app.results.open) closeResults();
     app.hasAppliedState = true;
+    const joined = newIds.filter((id) => !prevIds.has(id)).length > 0 && wasOpen && !silent && phase === 'lobby';
+    refreshAllUI({ joined });
+    if (phase === 'racing' && rawState.closing === true) updateClock(performance.now());
   }
 
   function handleWelcome(msg) {
@@ -985,7 +1099,12 @@
     app.lastTickTime = -Infinity;
     app.lastStateTime = -Infinity;
     app.everOnline = true;
-    app.hasState = true;
+    app.hasAppliedState = false;
+    app.reconnectAttempt = 0;
+    app.closing = false;
+    dom.closingBanner.hidden = true;
+    dom.stage.dataset.closing = 'false';
+    app.results.signature = '';
     if (app.netState !== 'online') setNetState('online');
     applyConfigTexts();
     applyState(msg.state, { serverTime: Number(msg.serverTime) || Date.now(), snap: true, silent: true });
@@ -994,29 +1113,10 @@
   function handleState(msg) {
     if (!msg || typeof msg !== 'object') return;
     app.everOnline = true;
-    app.hasState = true;
     if (app.netState !== 'online') setNetState('online');
     const st = Number(msg.serverTime);
     if (Number.isFinite(st) && st < app.lastStateTime) return;
     applyState(msg.state, { serverTime: Number.isFinite(st) ? st : Date.now(), snap: false, silent: false });
-  }
-
-  function onLaneCrossed(lane) {
-    const p = lane.player;
-    if (!p) return;
-    if (track) track.triggerFinish(lane.index, p.color);
-    const d = lane.dom;
-    if (d) {
-      d.root.classList.remove('just-finished');
-      void d.root.offsetWidth;
-      d.root.classList.add('just-finished');
-      setTimeoutSafe(() => d.root.classList.remove('just-finished'), 900);
-    }
-    if (app.sfxAllowed) sfx('finish');
-    const rank = p.rank | 0;
-    pushToast({ mark: rank ? '#' + rank : 'GO', title: rank ? '冲线！第 ' + rank + ' 名' : '冲线！', name: p.name, color: p.color });
-    updateLaneLive();
-    updateLeaderboard();
   }
 
   function applyTick(msg) {
@@ -1029,28 +1129,44 @@
     app.lastTickTime = st;
     const rem = Math.max(0, Number(msg.remainingMs) || 0);
     app.timer.endsAt = performance.now() + rem;
-    app.timer.totalMs = phase === 'countdown' ? app.config.countdownMs : app.config.raceDurationMs;
+    app.timer.remMs = rem;
+    const pe = Number(msg.phaseEndsAt);
+    if (Number.isFinite(pe)) app.timer.phaseEndsAt = pe;
+    if (phase === 'countdown') return;
+    const el = Number(msg.elapsedMs);
+    if (Number.isFinite(el)) { app.elapsedMs = clamp(el, 0, app.config.raceDurationMs); app.elapsedStamp = performance.now(); }
+    const closingNow = msg.closing === true;
+    if (closingNow !== app.closing) setClosing(closingNow, !app.sfxAllowed);
     if (!Array.isArray(msg.players)) return;
     const byId = new Map();
-    for (const lane of app.lanes) if (lane.player) byId.set(lane.player.id, lane);
-    const raceDist = app.config.raceDistanceM;
+    for (const p of app.players) byId.set(p.id, p);
+    const laneById = new Map();
+    for (const lane of app.lanes) if (lane.player) laneById.set(lane.player.id, lane);
+    const cfg = app.config;
     for (const tp of msg.players) {
       if (!tp || typeof tp !== 'object') continue;
-      const lane = byId.get(tp.id);
-      if (!lane) continue;
-      const p = lane.player;
-      const wasFinished = p.finished;
-      p.distance = clamp(Number(tp.distance) || 0, 0, raceDist);
-      p.speed = clamp(Number(tp.speed) || 0, 0, 2);
-      p.button = tp.button === true;
-      p.shake = clamp(Number(tp.shake) || 0, 0, 1);
-      if (phase === 'racing') {
-        const r = Number(tp.rank);
-        if (Number.isFinite(r) && r > 0) p.rank = r | 0;
-      }
+      const p = byId.get(tp.id);
+      if (!p) continue;
+      if (Number.isFinite(Number(tp.distance))) p.distance = clamp(Number(tp.distance), 0, cfg.raceDistanceM);
+      if (Number.isFinite(Number(tp.speed))) p.speed = clamp(Number(tp.speed), 0, 2);
+      if (Number.isFinite(Number(tp.tapRate))) p.tapRate = clamp(Number(tp.tapRate), 0, cfg.tapRateCap);
+      if (Number.isFinite(Number(tp.shake))) p.shake = clamp(Number(tp.shake), 0, 1);
+      if (Number.isFinite(Number(tp.rank)) && Number(tp.rank) > 0) p.rank = Math.floor(Number(tp.rank));
       const nowFinished = tp.finished === true;
-      p.finished = nowFinished;
-      if (phase === 'racing' && nowFinished && !wasFinished) onLaneCrossed(lane);
+      if (nowFinished) {
+        const ft = Number(tp.finishTimeMs);
+        if (Number.isFinite(ft)) p.finishTimeMs = Math.max(0, Math.round(ft));
+        else if (p.finishTimeMs == null) p.finishTimeMs = Math.max(0, Math.round(app.elapsedMs));
+        p.finished = true;
+        p.speed = 0; p.tapRate = 0; p.shake = 0;
+        const lane = laneById.get(p.id);
+        if (lane) { lane.v.dist = cfg.raceDistanceM; }
+        const lane2 = laneById.get(p.id);
+        if (lane2 && !p._fxDone) handleFinish(lane2, p);
+      } else {
+        p.finished = false;
+        p.finishTimeMs = null;
+      }
     }
   }
 
@@ -1058,35 +1174,20 @@
   function wsUrl() {
     return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
   }
-
   function sendRaw(obj) {
     if (!app.ws || app.ws.readyState !== 1) return false;
-    try {
-      app.ws.send(JSON.stringify(obj));
-      return true;
-    } catch (err) {
-      return false;
-    }
+    try { app.ws.send(JSON.stringify(obj)); return true; } catch (err) { return false; }
   }
-
   function detachSocket(socket) {
-    socket.onopen = null;
-    socket.onmessage = null;
-    socket.onclose = null;
-    socket.onerror = null;
+    socket.onopen = null; socket.onmessage = null; socket.onclose = null; socket.onerror = null;
   }
-
   function pingNow() {
     if (!app.wsOpen) return;
     const t = ++app.pingSeq;
     app.pings.set(t, performance.now());
-    if (app.pings.size > 12) {
-      const first = app.pings.keys().next().value;
-      app.pings.delete(first);
-    }
+    if (app.pings.size > 12) app.pings.delete(app.pings.keys().next().value);
     sendRaw({ type: 'ping', t });
   }
-
   function handlePong(msg) {
     const sent = app.pings.get(msg.t);
     if (sent === undefined) return;
@@ -1094,7 +1195,6 @@
     app.latency = Math.max(0, performance.now() - sent);
     renderNet();
   }
-
   function scheduleReconnect() {
     if (app.reconnectTimer) return;
     const attempt = app.reconnectAttempt;
@@ -1102,66 +1202,40 @@
     const base = Math.min(4000, 500 * Math.pow(2, attempt));
     const delay = base + Math.random() * 280;
     setNetState('offline');
-    app.reconnectTimer = setTimeoutSafe(() => {
-      app.reconnectTimer = 0;
-      connect();
-    }, delay);
+    app.reconnectTimer = window.setTimeout(() => { app.reconnectTimer = 0; connect(); }, delay);
   }
-
   function connect() {
     clearTimeout(app.reconnectTimer);
     app.reconnectTimer = 0;
-    if (app.ws) {
-      const old = app.ws;
-      app.ws = null;
-      detachSocket(old);
-      try { old.close(); } catch (err) { /* 忽略 */ }
-    }
+    if (app.ws) { const old = app.ws; app.ws = null; detachSocket(old); try { old.close(); } catch (err) { /* 忽略 */ } }
     app.wsOpen = false;
     if (!app.everOnline) setNetState('connecting');
     let socket;
-    try {
-      socket = new WebSocket(wsUrl());
-    } catch (err) {
-      scheduleReconnect();
-      return;
-    }
+    try { socket = new WebSocket(wsUrl()); } catch (err) { scheduleReconnect(); return; }
     app.ws = socket;
     socket.onopen = () => {
       if (app.ws !== socket) return;
       app.wsOpen = true;
       app.reconnectAttempt = 0;
-      // 连接后立即声明大屏身份（重连后同样重发）
       sendRaw({ type: 'screen:hello' });
-      app.pingSeq = 0;
-      app.pings.clear();
+      app.pingSeq = 0; app.pings.clear();
       pingNow();
       clearInterval(app.pingTimer);
       app.pingTimer = setInterval(pingNow, 5000);
     };
-    socket.onmessage = (ev) => {
-      if (app.ws !== socket) return;
-      handleRawMessage(ev.data);
-    };
+    socket.onmessage = (ev) => { if (app.ws !== socket) return; handleRawMessage(ev.data); };
     socket.onclose = () => {
       if (app.ws !== socket) return;
-      app.ws = null;
-      app.wsOpen = false;
-      clearInterval(app.pingTimer);
-      app.pingTimer = 0;
+      app.ws = null; app.wsOpen = false;
+      clearInterval(app.pingTimer); app.pingTimer = 0;
       app.pings.clear();
       scheduleReconnect();
     };
-    socket.onerror = () => { /* 统一交给 onclose 触发重连，避免控制台噪声 */ };
+    socket.onerror = () => { /* 统一交给 onclose 处理 */ };
   }
-
   function handleRawMessage(data) {
     let msg;
-    try {
-      msg = JSON.parse(typeof data === 'string' ? data : String(data));
-    } catch (err) {
-      return;
-    }
+    try { msg = JSON.parse(typeof data === 'string' ? data : String(data)); } catch (err) { return; }
     if (!msg || typeof msg !== 'object') return;
     switch (msg.type) {
       case 'welcome': handleWelcome(msg); break;
@@ -1177,74 +1251,49 @@
   function flashHostMsg(text) {
     setText(dom.hostMsg, text);
     clearTimeout(app.hostMsgTimer);
-    app.hostMsgTimer = setTimeoutSafe(() => { if (dom.hostMsg.textContent === text) dom.hostMsg.textContent = ''; }, 3600);
+    app.hostMsgTimer = window.setTimeout(() => { if (dom.hostMsg.textContent === text) dom.hostMsg.textContent = ''; }, 3600);
   }
-
   function setResetButtonsBusy(busy) {
-    dom.resetBtnRace.classList.toggle('is-busy', busy);
-    dom.resultsResetBtn.classList.toggle('is-busy', busy);
+    if (dom.resetBtnRace) dom.resetBtnRace.classList.toggle('is-busy', busy);
+    if (dom.resultsResetBtn) dom.resultsResetBtn.classList.toggle('is-busy', busy);
   }
-
   function requestStart() {
     if (app.phase !== 'lobby' || app.startPending) return;
     const ready = app.players.filter((p) => p.connected !== false).length;
-    if (ready <= 0) {
-      flashHostMsg('还没有选手加入，先让大家扫码吧');
-      if (app.soundOn) sfx('error');
-      return;
-    }
-    if (!app.wsOpen) {
-      flashHostMsg('连接断开，正在重连，请稍后再试');
-      return;
-    }
-    if (!sendRaw({ type: 'host:start' })) {
-      flashHostMsg('指令发送失败，请重试');
-      return;
-    }
-    dom.hostMsg.textContent = '';
+    if (ready <= 0) { flashHostMsg('还没有选手入闸，先让大家扫码吧'); if (app.soundOn) sfx('error'); return; }
+    if (!app.wsOpen) { flashHostMsg('连接断开，正在重连，请稍后再试'); return; }
+    if (!sendRaw({ type: 'host:start' })) { flashHostMsg('指令发送失败，请重试'); return; }
+    setText(dom.hostMsg, '');
     app.startPending = true;
     sfx('ui');
     clearTimeout(app.startPendingTimer);
-    app.startPendingTimer = setTimeoutSafe(() => {
-      if (app.startPending && app.phase === 'lobby') {
-        app.startPending = false;
-        updateHostTexts();
-      }
+    app.startPendingTimer = window.setTimeout(() => {
+      if (app.startPending && app.phase === 'lobby') { app.startPending = false; updateHostTexts(); }
     }, 1500);
     updateHostTexts();
   }
-
   function requestReset() {
     if (app.phase === 'lobby' || app.resetPending) return;
-    if (!app.wsOpen) {
-      pushToast({ title: '连接断开，正在重连，请稍后再试', color: '#FF6A5A', ttl: 2400 });
-      return;
-    }
+    if (!app.wsOpen) { pushToast({ title: '连接断开，正在重连，请稍后再试', color: '#FF6A5A', ttl: 2400 }); return; }
     if (!sendRaw({ type: 'host:reset' })) return;
     app.resetPending = true;
     sfx('ui');
     setResetButtonsBusy(true);
     clearTimeout(app.resetPendingTimer);
-    app.resetPendingTimer = setTimeoutSafe(() => {
-      if (app.resetPending && app.phase !== 'lobby') {
-        app.resetPending = false;
-        setResetButtonsBusy(false);
-      }
+    app.resetPendingTimer = window.setTimeout(() => {
+      if (app.resetPending && app.phase !== 'lobby') { app.resetPending = false; setResetButtonsBusy(false); }
     }, 1800);
   }
-
   function handleServerError(msg) {
     const code = typeof msg.code === 'string' ? msg.code : '';
     const message = typeof msg.message === 'string' && msg.message ? msg.message : '操作未生效，请稍后重试';
-    app.startPending = false;
-    app.resetPending = false;
+    app.startPending = false; app.resetPending = false;
     setResetButtonsBusy(false);
     if (app.phase === 'lobby') flashHostMsg(message);
     pushToast({ title: message, sub: code, color: '#FF6A5A', ttl: code === 'RATE_LIMITED' ? 1600 : 3000 });
     if (app.soundOn) sfx('error');
     updateHostTexts();
   }
-
   function onKeyDown(e) {
     const t = e.target;
     const tag = t && t.tagName ? String(t.tagName).toLowerCase() : '';
@@ -1252,25 +1301,17 @@
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     const key = e.key;
     if (key === 'Enter' || key === ' ' || key === 'Spacebar' || key === 'Space') {
-      if (app.phase === 'lobby') {
-        e.preventDefault();
-        requestStart();
-      }
+      if (app.phase === 'lobby') { e.preventDefault(); requestStart(); }
     } else if (key === 'r' || key === 'R') {
       e.preventDefault();
       requestReset();
     }
   }
-
   async function toggleSound() {
     if (!audio) return;
     if (!app.soundOn) {
       const ok = await audio.enable();
-      if (!ok) {
-        setText(dom.soundLabel, '音效不可用');
-        setTimeoutSafe(() => { if (!app.soundOn) setText(dom.soundLabel, '音效 关'); }, 1800);
-        return;
-      }
+      if (!ok) { setText(dom.soundLabel, '音效不可用'); window.setTimeout(() => { if (!app.soundOn) setText(dom.soundLabel, '音效 关'); }, 1800); return; }
       app.soundOn = true;
       dom.soundBtn.classList.add('is-on');
       dom.soundBtn.setAttribute('aria-pressed', 'true');
@@ -1284,135 +1325,238 @@
       setText(dom.soundLabel, '音效 关');
     }
   }
-
   function toggleFullscreen() {
     try {
       if (!document.fullscreenElement) {
-        if (dom.stage.requestFullscreen) {
-          const p = dom.stage.requestFullscreen();
-          if (p && typeof p.catch === 'function') p.catch(() => {});
-        }
+        if (dom.stage.requestFullscreen) { const p = dom.stage.requestFullscreen(); if (p && typeof p.catch === 'function') p.catch(() => {}); }
       } else if (document.exitFullscreen) {
-        const p = document.exitFullscreen();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
+        const p = document.exitFullscreen(); if (p && typeof p.catch === 'function') p.catch(() => {});
       }
     } catch (err) { /* 忽略：不支持全屏时保持窗口模式 */ }
   }
 
-  // ===================== 每帧场景更新与渲染 =====================
+  // ===================== 时钟 / 倒计时 / 收尾窗口 =====================
+  function updateCdLights(onCount) {
+    const n = clamp(onCount | 0, 0, 5);
+    if (app.cdLightsOn === n) return;
+    app.cdLightsOn = n;
+    dom.cdLights.forEach((li, i) => li.classList.toggle('on', i < n));
+  }
+  function setClockMode(mode) {
+    if (app.clockMode === mode) return;
+    app.clockMode = mode;
+    dom.raceClock.dataset.mode = mode;
+    let label = '等待开赛', unit = 'STANDBY';
+    if (mode === 'countdown') { label = '倒计时'; unit = 'START'; }
+    else if (mode === 'racing') { label = '比赛用时'; unit = 'ELAPSED'; }
+    else if (mode === 'closing') { label = '收尾冲刺'; unit = 'ELAPSED'; }
+    else if (mode === 'finished') { label = '官方成绩'; unit = 'OFFICIAL'; }
+    setText(dom.rcLabel, label);
+    setText(dom.rcUnit, unit);
+    const liveMode = mode === 'countdown' ? 'countdown' : mode === 'racing' ? 'racing' : mode === 'closing' ? 'closing' : mode === 'finished' ? 'finished' : 'lobby';
+    dom.liveChip.dataset.mode = liveMode;
+    dom.lbLive.dataset.mode = liveMode;
+    const chip = liveMode === 'countdown' ? 'READY' : liveMode === 'racing' ? 'LIVE' : liveMode === 'closing' ? 'CLOSING' : liveMode === 'finished' ? 'FINAL' : 'LOBBY';
+    setText(dom.liveChipText, chip);
+    setText(dom.lbLiveText, chip);
+    const note = liveMode === 'closing' ? '收尾窗口开启 · 未完赛选手按距离排名' : '按名次实时排序 · 冲线看时间 / 未完赛看距离';
+    setText(dom.lbNote, note);
+  }
+
+  function updateClock(now) {
+    const phase = app.phase, cfg = app.config;
+    const mode = phase === 'racing' && app.closing ? 'closing' : phase;
+    setClockMode(mode);
+    const clock = dom.raceClock;
+    if (phase === 'lobby') {
+      setText(dom.rcDigits, '00:00.00');
+      dom.rcBar.style.transform = 'scaleX(0)';
+      setText(dom.rcRemain, (cfg.raceDurationMs / 1000).toFixed(1));
+      return;
+    }
+    if (phase === 'countdown') {
+      const rem = Math.max(0, app.timer.endsAt - now);
+      const total = app.timer.totalMs || cfg.countdownMs;
+      const maxSec = Math.max(1, Math.ceil(total / 1000));
+      const n = clamp(Math.ceil(rem / 1000), 1, maxSec);
+      setText(dom.rcDigits, String(n));
+      setText(dom.rcRemain, (rem / 1000).toFixed(1));
+      dom.rcBar.style.transform = 'scaleX(' + clamp(rem / total, 0, 1).toFixed(4) + ')';
+      setText(dom.cdDigit, String(n));
+      if (n !== app.lastCdDigit) {
+        app.lastCdDigit = n;
+        if (dom.cdDigit.animate) {
+          try { dom.cdDigit.animate([{ transform: 'scale(1.5) rotate(-4deg)', opacity: 0.2 }, { transform: 'scale(1) rotate(0deg)', opacity: 1 }], { duration: 460, easing: 'cubic-bezier(0.16, 1.2, 0.3, 1)' }); } catch (err) { /* 忽略 */ }
+        }
+        updateCdLights(6 - n);
+        sfx('tick');
+      }
+      if (dom.cdRing) dom.cdRing.style.strokeDashoffset = String(CD_RING_C * (1 - clamp(rem / total, 0, 1)));
+      return;
+    }
+    if (phase === 'racing') {
+      const nowPerf = performance.now();
+      const elapsed = clamp(app.elapsedMs + (nowPerf - app.elapsedStamp), 0, cfg.raceDurationMs);
+      setText(dom.rcDigits, formatTime(elapsed));
+      const rem = Math.max(0, app.timer.endsAt - performance.now());
+      if (app.closing) {
+        const winMs = Math.max(1, cfg.finishWindowMs);
+        const sec = clamp(rem / 1000, 0, Math.max(cfg.finishWindowMs / 1000, 5));
+        setText(dom.closingSec, sec.toFixed(1));
+        setText(dom.closingBannerSec, sec.toFixed(1));
+        dom.rcBar.style.transform = 'scaleX(' + clamp(rem / winMs, 0, 1).toFixed(4) + ')';
+        const whole = Math.ceil(rem / 1000);
+        if (whole !== app.lastClosingSec) {
+          app.lastClosingSec = whole;
+          if (whole <= 3 && whole > 0) sfx('final');
+        }
+      } else {
+        setText(dom.rcRemain, (rem / 1000).toFixed(1));
+        dom.rcBar.style.transform = 'scaleX(' + clamp(rem / (cfg.raceDurationMs || 1), 0, 1).toFixed(4) + ')';
+        const urgent = rem <= 5000 && rem > 0;
+        if (urgent !== app.urgent) { app.urgent = urgent; dom.clockRem.classList.toggle('is-urgent', urgent); }
+      }
+      return;
+    }
+    // finished
+    const rem = Math.max(0, app.timer.endsAt - now);
+    const fin = firstFinishedPlayer();
+    setText(dom.rcDigits, fin ? formatTime(fin.finishTimeMs == null ? 0 : fin.finishTimeMs) : '--:--.--');
+    setText(dom.rcRemain, (rem / 1000).toFixed(1));
+    dom.rcBar.style.transform = 'scaleX(' + clamp(rem / (app.timer.totalMs || cfg.resultMs), 0, 1).toFixed(4) + ')';
+  }
+
+  // ===================== 迷你赛道（全程 200M + 镜头窗口） =====================
+  function buildMiniDots() {
+    dom.miniDots.replaceChildren();
+    app.miniDots = [];
+    for (let i = 0; i < LANE_COUNT; i += 1) {
+      const dot = el('i', 'mini-dot');
+      dot.style.top = (19 + (i - 3.5) * 1.9).toFixed(2) + 'px';
+      dot.hidden = true;
+      dom.miniDots.append(dot);
+      app.miniDots.push(dot);
+    }
+  }
+  function updateMiniDotsNow() {
+    const cfg = app.config, raceDist = Math.max(1, cfg.raceDistanceM);
+    for (let i = 0; i < LANE_COUNT; i += 1) {
+      const lane = app.lanes[i], dot = app.miniDots[i];
+      if (!dot) continue;
+      const p = lane.player;
+      if (!p) { if (!dot.hidden) dot.hidden = true; continue; }
+      if (dot.hidden) dot.hidden = false;
+      if (dot._color !== p.color) { dot._color = p.color; dot.style.background = p.color; }
+      const pct = clamp(lane.v.dist / raceDist, 0, 1) * 100;
+      dot.style.left = pct.toFixed(2) + '%';
+      const fin = p.finished === true;
+      if (dot._fin !== fin) { dot._fin = fin; dot.classList.toggle('is-fin', fin); }
+    }
+    if (track) {
+      const cam = track.getCamera();
+      const l = clamp(cam.leftM, 0, raceDist);
+      const r = clamp(cam.leftM + cam.viewM, 0, raceDist);
+      dom.miniCam.style.left = ((l / raceDist) * 100).toFixed(2) + '%';
+      dom.miniCam.style.width = Math.max(2, ((r - l) / raceDist) * 100).toFixed(2) + '%';
+    }
+  }
+
+  // ===================== 每帧更新与渲染 =====================
   function updateScene(dt) {
-    const phase = app.phase;
-    const raceDist = app.config.raceDistanceM;
-    const kDist = 1 - Math.exp(-dt * 16);
-    const kSpeed = 1 - Math.exp(-dt * 9);
+    const phase = app.phase, raceDist = app.config.raceDistanceM;
+    const kDist = 1 - Math.exp(-dt * 20);
+    const kSpeed = 1 - Math.exp(-dt * 13);
     for (const lane of app.lanes) {
       const p = lane.player;
-      if (!p) { lane.v.dist = 0; lane.v.speed = 0; lane.v.shake = 0; continue; }
+      if (!p) { lane.v.dist = 0; lane.v.speed = 0; continue; }
       if (phase === 'lobby' || phase === 'countdown') {
         lane.v.dist += (0 - lane.v.dist) * Math.min(1, dt * 18);
         if (lane.v.dist < 0.01) lane.v.dist = 0;
         lane.v.speed += (0 - lane.v.speed) * Math.min(1, dt * 14);
-        if (lane.v.speed < 0.002) lane.v.speed = 0;
-        lane.v.shake = 0;
-      } else if (phase === 'finished') {
-        lane.v.dist = clamp(p.distance, 0, raceDist);
-        lane.v.speed += (0 - lane.v.speed) * Math.min(1, dt * 10);
-        lane.v.shake = 0;
+      } else if (phase === 'racing') {
+        if (p.finished) {
+          lane.v.dist = raceDist;
+          lane.v.speed += (0 - lane.v.speed) * (1 - Math.exp(-dt * 10));
+        } else {
+          const target = clamp(p.distance, 0, raceDist);
+          lane.v.dist += (target - lane.v.dist) * kDist;
+          if (Math.abs(target - lane.v.dist) < 0.004) lane.v.dist = target;
+          if (lane.v.dist > raceDist) lane.v.dist = raceDist;
+          if (lane.v.dist < 0) lane.v.dist = 0;
+          const ts = p.connected === false ? 0 : clamp(p.speed, 0, 1.1);
+          lane.v.speed += (ts - lane.v.speed) * kSpeed;
+          if (lane.v.speed < 0.002) lane.v.speed = 0;
+        }
       } else {
-        const targetDist = clamp(p.distance, 0, raceDist);
-        const targetSpeed = p.finished ? 0 : clamp(p.speed, 0, 1.2);
-        lane.v.dist += (targetDist - lane.v.dist) * kDist;
-        if (targetDist >= raceDist) lane.v.dist = raceDist;
-        lane.v.speed += (targetSpeed - lane.v.speed) * kSpeed;
-        lane.v.shake += (clamp(p.shake || 0, 0, 1) - lane.v.shake) * (1 - Math.exp(-dt * 8));
+        lane.v.dist = clamp(p.distance, 0, raceDist);
+        lane.v.speed += (0 - lane.v.speed) * (1 - Math.exp(-dt * 8));
       }
     }
   }
 
-  function updateClock(now) {
-    const phase = app.phase;
-    const cfg = app.config;
-    if (phase === 'countdown') {
-      const rem = Math.max(0, app.timer.endsAt - now);
-      const total = app.timer.totalMs || cfg.countdownMs;
-      setText(dom.rcDigits, (rem / 1000).toFixed(2).padStart(5, '0'));
-      dom.rcBar.style.transform = 'scaleX(' + clamp(rem / total, 0, 1).toFixed(4) + ')';
-      const maxSec = Math.max(1, Math.ceil(cfg.countdownMs / 1000));
-      const n = clamp(Math.ceil(rem / 1000), 1, maxSec);
-      if (n !== app.cd.digit) {
-        app.cd.digit = n;
-        setText(dom.cdDigit, String(n));
-        if (dom.cdDigit.animate) {
-          try {
-            dom.cdDigit.animate(
-              [{ transform: 'scale(1.42) rotate(-3deg)', opacity: 0.25 }, { transform: 'scale(1) rotate(0deg)', opacity: 1 }],
-              { duration: 480, easing: 'cubic-bezier(0.16, 1.2, 0.3, 1)' }
-            );
-          } catch (err) { /* 忽略动画异常 */ }
-        }
-        if (app.sfxAllowed) sfx('tick');
-      }
-      if (dom.cdRing) dom.cdRing.style.strokeDashoffset = String(CD_RING_C * (1 - clamp(rem / total, 0, 1)));
-    } else if (phase === 'racing') {
-      const rem = Math.max(0, app.timer.endsAt - now);
-      const total = app.timer.totalMs || cfg.raceDurationMs;
-      setText(dom.rcDigits, (rem / 1000).toFixed(2));
-      dom.rcBar.style.transform = 'scaleX(' + clamp(rem / total, 0, 1).toFixed(4) + ')';
-      const urgent = rem <= 5000 && rem > 0;
-      if (urgent !== app.urgent) {
-        app.urgent = urgent;
-        dom.raceClock.classList.toggle('is-urgent', urgent);
-      }
-    }
+  function updateResultsView(now) {
+    if (!app.results.open) return;
+    const rem = Math.max(0, app.timer.endsAt - now);
+    const sec = Math.max(0, Math.ceil(rem / 1000));
+    if (sec !== app.results.lastSec) { app.results.lastSec = sec; setText(dom.autoNextSec, String(sec)); }
+    dom.autoNextBar.style.transform = 'scaleX(' + clamp(rem / (app.timer.totalMs || app.config.resultMs), 0, 1).toFixed(4) + ')';
   }
 
   function renderScene(now, dt) {
-    if (!track) return;
-    const sceneLanes = new Array(LANE_COUNT);
-    for (let i = 0; i < LANE_COUNT; i += 1) {
-      const lane = app.lanes[i];
-      const p = lane.player;
-      sceneLanes[i] = {
-        occupied: !!p,
-        color: lane.color,
-        vDist: lane.v.dist,
-        vSpeed: lane.v.speed,
-        finished: p ? p.finished : false,
-        connected: p ? p.connected : true,
-      };
+    const phase = app.phase, cfg = app.config;
+    const countdownTension = phase === 'countdown' ? clamp(1 - Math.max(0, app.timer.endsAt - now) / (cfg.countdownMs * 0.7), 0, 1) : 0;
+    if (track) {
+      const sceneLanes = new Array(LANE_COUNT);
+      for (let i = 0; i < LANE_COUNT; i += 1) {
+        const lane = app.lanes[i];
+        const p = lane.player;
+        sceneLanes[i] = {
+          occupied: !!p, color: lane.color, vDist: lane.v.dist, vSpeed: lane.v.speed,
+          finished: p ? p.finished === true : false, connected: p ? p.connected !== false : true, rank: p ? (p.rank || 0) : 0,
+        };
+      }
+      track.render({ phase, time: app.timeSec, dt, lanes: sceneLanes, raceDistanceM: cfg.raceDistanceM, closing: app.closing, countdownTension });
     }
-    track.render({ phase: app.phase, time: app.timeSec, dt, lanes: sceneLanes, raceDistanceM: app.config.raceDistanceM });
     updateClock(now);
-
+    app.miniAcc += dt;
+    if (app.miniAcc >= 0.033) { app.miniAcc = 0; updateMiniDotsNow(); }
     app.uiAcc += dt;
-    if (app.uiAcc >= 0.075) {
+    if (app.uiAcc >= 0.085) {
       app.uiAcc = 0;
       updateLaneLive();
-      if (app.phase === 'countdown' || app.phase === 'racing') updateLeaderboard();
+      if (phase === 'countdown' || phase === 'racing' || phase === 'finished') updateLeaderboard();
     }
-
-    // 领奖台头像动画 + 自动回大厅倒计时
-    if (app.results.open) {
-      const rem = Math.max(0, app.results.timerEndsAt - now);
-      const sec = Math.max(0, Math.ceil(rem / 1000));
-      if (sec !== app.results.lastSec) {
-        app.results.lastSec = sec;
-        dom.autoNextSec.textContent = String(sec);
+    app.hoofAcc += dt;
+    if (app.hoofAcc >= 0.12) {
+      app.hoofAcc = 0;
+      if (audio) {
+        let mx = 0, sum = 0, n = 0;
+        if (phase === 'racing') {
+          for (const lane of app.lanes) {
+            if (!lane.player || lane.player.finished) continue;
+            const s = lane.v.speed;
+            if (s > mx) mx = s;
+            sum += s; n += 1;
+          }
+        }
+        audio.setHoof(phase === 'racing' ? clamp(mx * 0.75 + (n ? sum / n : 0) * 0.35, 0, 1) : 0);
       }
-      dom.autoNextBar.style.transform = 'scaleX(' + clamp(rem / (app.results.totalMs || 10000), 0, 1).toFixed(4) + ')';
+    }
+    if (app.results.open) {
+      updateResultsView(now);
       if (app.results.avatars.length) {
         app.avatarAcc += dt;
-        if (app.avatarAcc >= 0.04) {
+        if (app.avatarAcc >= 0.036) {
           app.avatarAcc = 0;
           for (const av of app.results.avatars) {
-            window.ScreenTrack.renderRunnerAvatar(av.canvas, {
-              size: av.size, quality: app.pixelQuality, color: av.color, lane: av.lane, time: app.timeSec, seed: av.seed,
+            window.ScreenTrack.renderHorseAvatar(av.canvas, {
+              w: av.w, h: av.h, quality: clamp(app.pixelQuality, 1, 2), color: av.color, lane: av.lane, rank: av.rank, time: app.timeSec,
             });
           }
         }
       }
     }
-    if (confetti) confetti.update(dt, app.timeSec, app.phase === 'finished' && app.results.open);
+    if (confetti) confetti.update(dt, app.timeSec, phase === 'finished' && app.results.open);
   }
 
   function frame(now) {
@@ -1430,7 +1574,6 @@
   // ===================== 初始化与事件绑定 =====================
   function bindUiEvents() {
     dom.startBtn.addEventListener('click', requestStart);
-    dom.resetBtnLobby.addEventListener('click', requestReset);
     dom.resetBtnRace.addEventListener('click', requestReset);
     dom.resultsResetBtn.addEventListener('click', requestReset);
     dom.soundBtn.addEventListener('click', toggleSound);
@@ -1454,11 +1597,9 @@
       }
     });
     dom.qrImg.addEventListener('error', () => {
-      if (dom.qrImg.getAttribute('src')) {
-        dom.qrImg.hidden = true;
-        showQrFallback('二维码图片加载失败，请使用上方链接加入');
-      }
+      if (dom.qrImg.getAttribute('src')) showQrFallback('二维码图片加载失败，请使用上方链接加入');
     });
+    dom.qrImg.addEventListener('load', () => { dom.qrImg.hidden = false; dom.qrFallback.hidden = true; });
   }
 
   function init() {
@@ -1467,19 +1608,25 @@
     confetti = new window.ScreenTrack.Confetti(dom.fxCanvas);
     createLaneRuntime();
     if (dom.cdRing) {
-      const r = dom.cdRing.r && dom.cdRing.r.baseVal ? dom.cdRing.r.baseVal.value : 160;
+      const r = dom.cdRing.r && dom.cdRing.r.baseVal ? dom.cdRing.r.baseVal.value : 132;
       CD_RING_C = 2 * Math.PI * r;
       dom.cdRing.style.strokeDasharray = CD_RING_C + ' ' + CD_RING_C;
       dom.cdRing.style.strokeDashoffset = '0';
     }
     buildLaneDom();
     buildJoinDots();
-    buildLbGhosts();
+    buildMiniDots();
     applyConfigTexts();
     fitStage();
     bindUiEvents();
     renderNet();
-    refreshAllUI();
+    refreshHeader();
+    updateJoinCount();
+    updateHostTexts();
+    for (const lane of app.lanes) syncLaneIdentity(lane);
+    updateLaneLive();
+    setClockMode('lobby');
+    updateMiniDotsNow();
     loadJoinInfo(0);
     connect();
     requestAnimationFrame(frame);

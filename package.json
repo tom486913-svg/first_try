@@ -1,8 +1,8 @@
 {
   "name": "shake-rush-demo",
-  "version": "0.0.0",
+  "version": "0.1.1",
   "private": true,
-  "description": "Shake Rush（摇摇狂奔）：手机摇一摇 / 按住按钮控制大屏人物奔跑速度的现场互动竞速 Demo。",
+  "description": "Shake Rush（摇摇狂奔）：手机连点加速 / 摇一摇加成控制大屏赛马奔跑速度的现场互动竞速 Demo。",
   "license": "MIT",
   "author": "Tommy541",
   "repository": {
@@ -26,7 +26,7 @@
     "interactive",
     "game",
     "websocket",
-    "device-motion",
+    "horse-racing",
     "big-screen"
   ],
   "type": "commonjs",
